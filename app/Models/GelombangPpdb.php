@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class GelombangPpdb extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'tahun_ajaran_id',
+        'kode',
+        'nama',
+        'tanggal_mulai',
+        'tanggal_selesai',
+        'is_active',
+        'keterangan',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'tanggal_mulai' => 'date',
+            'tanggal_selesai' => 'date',
+            'is_active' => 'boolean',
+        ];
+    }
+
+    public function tahunAjaran(): BelongsTo
+    {
+        return $this->belongsTo(TahunAjaran::class);
+    }
+
+    public function tahaps(): HasMany
+    {
+        return $this->hasMany(Tahap::class);
+    }
+
+    public function biayas(): HasMany
+    {
+        return $this->hasMany(Biaya::class);
+    }
+
+    public function pendaftars(): HasMany
+    {
+        return $this->hasMany(Pendaftar::class);
+    }
+}

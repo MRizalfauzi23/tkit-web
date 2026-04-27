@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class EraportObservasi extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'pendaftar_id',
+        'eraport_indikator_id',
+        'guru_id',
+        'tanggal_observasi',
+        'catatan',
+        'bukti_url',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'tanggal_observasi' => 'date',
+        ];
+    }
+
+    public function pendaftar(): BelongsTo
+    {
+        return $this->belongsTo(Pendaftar::class);
+    }
+
+    public function indikator(): BelongsTo
+    {
+        return $this->belongsTo(EraportIndikator::class, 'eraport_indikator_id');
+    }
+
+    public function guru(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'guru_id');
+    }
+}
+
