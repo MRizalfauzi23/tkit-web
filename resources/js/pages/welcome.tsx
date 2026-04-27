@@ -484,6 +484,16 @@ export default function Welcome() {
                                     </div>
                                 ))}
                             </div>
+                            <div className="mt-3 border-t border-slate-200 pt-3">
+                                <Button asChild className="w-full bg-[#00A65A] text-white hover:bg-[#00914f]">
+                                    <Link
+                                        href={auth.user ? dashboardUrl : login()}
+                                        onClick={() => setMobileOpen(false)}
+                                    >
+                                        {auth.user ? 'Dashboard' : 'Login'}
+                                    </Link>
+                                </Button>
+                            </div>
                         </div>
                     )}
                 </header>
