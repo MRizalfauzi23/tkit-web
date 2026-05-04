@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToCurrentTeam;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class EraportRaportDetail extends Model
 {
-    use HasFactory;
+    use BelongsToCurrentTeam, HasFactory;
 
     protected $fillable = [
         'eraport_raport_id',
@@ -42,3 +43,5 @@ class EraportRaportDetail extends Model
         return $this->belongsTo(EraportSkalaCapaian::class, 'eraport_skala_capaian_id');
     }
 }
+
+

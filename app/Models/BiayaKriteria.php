@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToCurrentTeam;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class BiayaKriteria extends Model
 {
-    use HasFactory;
+    use BelongsToCurrentTeam, HasFactory;
 
     protected $fillable = [
         'biaya_id',
@@ -33,3 +34,5 @@ class BiayaKriteria extends Model
         return $this->belongsTo(Biaya::class);
     }
 }
+
+

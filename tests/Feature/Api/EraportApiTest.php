@@ -2,6 +2,7 @@
 
 use App\Models\EraportAspek;
 use App\Models\EraportActivityLog;
+use App\Models\EraportDailyAssessment;
 use App\Models\EraportIndikator;
 use App\Models\EraportSkalaCapaian;
 use App\Models\GelombangPpdb;
@@ -408,4 +409,93 @@ test('cannot create overlapping skala capaian value range', function () {
     ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['min_nilai']);
+});
+
+test('can sync raport details from daily assessments for 3 months', function () {
+    $this->seed(MasterDataSeeder::class);
+    $this->seed(EraportMasterSeeder::class);
+
+    $user = User::factory()->create([
+        'role' => 'staff',
+    ]);
+    grantPermissions($user, ['eraport.raport.manage', 'eraport.observasi.manage']);
+
+    $pendaftar = createPendaftarForEraport();
+    $indikator = EraportIndikator::query()->firstOrFail();
+
+    EraportSkalaCapaian::query()->firstOrCreate(
+        ['kode' => 'BB'],
+        ['nama' => 'Belum Berkembang', 'nilai' => 1, 'urutan' => 1, 'is_active' => true],
+    );
+    EraportSkalaCapaian::query()->firstOrCreate(
+        ['kode' => 'MB'],
+        ['nama' => 'Mulai Berkembang', 'nilai' => 2, 'urutan' => 2, 'is_active' => true],
+    );
+    EraportSkalaCapaian::query()->firstOrCreate(
+        ['kode' => 'BSH'],
+        ['nama' => 'Berkembang Sesuai Harapan', 'nilai' => 3, 'urutan' => 3, 'is_active' => true],
+    );
+    EraportSkalaCapaian::query()->firstOrCreate(
+        ['kode' => 'BSB'],
+        ['nama' => 'Berkembang Sangat Baik', 'nilai' => 4, 'urutan' => 4, 'is_active' => true],
+    );
+
+    Sanctum::actingAs($user);
+
+    $createResponse = $this->postJson('/api/v1/eraport/raports', [
+        'pendaftar_id' => $pendaftar->id,
+        'tahun_ajaran_id' => $pendaftar->tahun_ajaran_id,
+        'kelas_id' => $pendaftar->kelas_id,
+        'semester' => 1,
+        'details' => [
+            [
+                'eraport_indikator_id' => $indikator->id,
+                'nilai' => 1,
+                'narasi' => 'Narasi awal',
+                'urutan' => 1,
+            ],
+        ],
+    ]);
+
+    $raportId = (int) $createResponse->json('data.id');
+
+    EraportDailyAssessment::query()->create([
+        'pendaftar_id' => $pendaftar->id,
+        'eraport_indikator_id' => $indikator->id,
+        'guru_id' => $user->id,
+        'tanggal_penilaian' => '2026-01-10',
+        'nilai' => 2,
+    ]);
+    EraportDailyAssessment::query()->create([
+        'pendaftar_id' => $pendaftar->id,
+        'eraport_indikator_id' => $indikator->id,
+        'guru_id' => $user->id,
+        'tanggal_penilaian' => '2026-02-10',
+        'nilai' => 3,
+    ]);
+    EraportDailyAssessment::query()->create([
+        'pendaftar_id' => $pendaftar->id,
+        'eraport_indikator_id' => $indikator->id,
+        'guru_id' => $user->id,
+        'tanggal_penilaian' => '2026-03-10',
+        'nilai' => 4,
+    ]);
+
+    $response = $this->postJson("/api/v1/eraport/raports/{$raportId}/sync-from-daily-assessments", [
+        'start_month' => '2026-01',
+        'months_count' => 3,
+    ]);
+
+    $response
+        ->assertOk()
+        ->assertJson([
+            'success' => true,
+            'meta' => [
+                'start_month' => '2026-01',
+                'months_count' => 3,
+                'indicators_synced' => 1,
+            ],
+        ]);
+
+    expect((int) $response->json('data.details.0.nilai'))->toBe(3);
 });

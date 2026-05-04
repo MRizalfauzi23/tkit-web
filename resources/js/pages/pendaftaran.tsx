@@ -36,7 +36,6 @@ type ActiveTahunAjaran = {
 } | null;
 
 type PendaftaranProps = {
-    jenisPendaftaranOptions: SelectOption[];
     gelombangPpdbOptions: GelombangOption[];
     kelasOptions: SelectOption[];
     activeTahunAjaran: ActiveTahunAjaran;
@@ -58,12 +57,15 @@ type NavItem = {
 };
 
 type FormData = {
-    jenis_pendaftaran_id: string;
+    rombel_id: string;
     gelombang_ppdb_id: string;
     kelas_id: string;
     jalur_pendaftaran: string;
     nik: string;
     nama_lengkap: string;
+    nama_panggilan: string;
+    hobi: string;
+    cita_cita: string;
     jenis_kelamin: 'L' | 'P' | '';
     tanggal_lahir: string;
     tempat_lahir: string;
@@ -79,9 +81,17 @@ type FormData = {
     asal_sekolah_tipe: 'almultazam' | 'lainnya';
     asal_sekolah_lainnya: string;
     nama_ayah: string;
+    tempat_lahir_ayah: string;
+    tanggal_lahir_ayah: string;
+    pekerjaan_ayah: string;
+    penghasilan_ayah: string;
     pendidikan_ayah: string;
     no_hp_ayah: string;
     nama_ibu: string;
+    tempat_lahir_ibu: string;
+    tanggal_lahir_ibu: string;
+    pekerjaan_ibu: string;
+    penghasilan_ibu: string;
     pendidikan_ibu: string;
     no_hp_ibu: string;
     is_sdm_almultazam: boolean;
@@ -128,6 +138,31 @@ const pendidikanOptions = [
     'S3',
 ];
 
+const pekerjaanOptions = [
+    'ASN / PNS',
+    'Pegawai Swasta',
+    'Wiraswasta',
+    'Buruh',
+    'Petani / Nelayan',
+    'Guru / Dosen',
+    'Tenaga Medis',
+    'TNI / POLRI',
+    'Pensiunan',
+    'Ibu Rumah Tangga',
+    'Tidak Bekerja',
+    'Lainnya',
+];
+
+const penghasilanOptions = [
+    'Tidak Berpenghasilan',
+    '< Rp500.000',
+    'Rp500.000 – Rp1.000.000',
+    'Rp1.000.001 – Rp2.000.000',
+    'Rp2.000.001 – Rp3.000.000',
+    'Rp3.000.001 – Rp5.000.000',
+    'Rp5.000.001 – Rp10.000.000',
+];
+
 const navItems: NavItem[] = [
     { label: 'Beranda', href: '#hero' },
     {
@@ -152,13 +187,61 @@ const navItems: NavItem[] = [
 
 const normalizeCode = (value: string): string => String(value ?? '').trim();
 
+function getCookie(name: string): string | null {
+    if (typeof document === 'undefined') {
+        return null;
+    }
+
+    const row = document.cookie
+        .split('; ')
+        .find((item) => item.startsWith(`${name}=`));
+
+    return row ? row.split('=')[1] ?? null : null;
+}
+
+function getCsrfHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+    };
+
+    const csrfMeta = document
+        .querySelector('meta[name="csrf-token"]')
+        ?.getAttribute('content');
+
+    if (csrfMeta) {
+        headers['X-CSRF-TOKEN'] = csrfMeta;
+    }
+
+    const xsrfCookie = getCookie('XSRF-TOKEN');
+    if (xsrfCookie) {
+        headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrfCookie);
+    }
+
+    return headers;
+}
+
+async function ensureCsrfCookie(): Promise<void> {
+    await fetch('/sanctum/csrf-cookie', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+        },
+    });
+}
+
 const initialFormData: FormData = {
-    jenis_pendaftaran_id: '',
+    rombel_id: '',
     gelombang_ppdb_id: '',
     kelas_id: '',
     jalur_pendaftaran: '',
     nik: '',
     nama_lengkap: '',
+    nama_panggilan: '',
+    hobi: '',
+    cita_cita: '',
     jenis_kelamin: '',
     tanggal_lahir: '',
     tempat_lahir: '',
@@ -174,9 +257,17 @@ const initialFormData: FormData = {
     asal_sekolah_tipe: 'almultazam',
     asal_sekolah_lainnya: '',
     nama_ayah: '',
+    tempat_lahir_ayah: '',
+    tanggal_lahir_ayah: '',
+    pekerjaan_ayah: '',
+    penghasilan_ayah: '',
     pendidikan_ayah: '',
     no_hp_ayah: '',
     nama_ibu: '',
+    tempat_lahir_ibu: '',
+    tanggal_lahir_ibu: '',
+    pekerjaan_ibu: '',
+    penghasilan_ibu: '',
     pendidikan_ibu: '',
     no_hp_ibu: '',
     is_sdm_almultazam: false,
@@ -185,7 +276,6 @@ const initialFormData: FormData = {
 };
 
 export default function Pendaftaran({
-    jenisPendaftaranOptions,
     gelombangPpdbOptions,
     kelasOptions,
 }: PendaftaranProps) {
@@ -207,14 +297,9 @@ export default function Pendaftaran({
     const [cityOptions, setCityOptions] = useState<RegionOption[]>([]);
     const [districtOptions, setDistrictOptions] = useState<RegionOption[]>([]);
     const [villageOptions, setVillageOptions] = useState<RegionOption[]>([]);
+    const [rombelOptions, setRombelOptions] = useState<SelectOption[]>([]);
     const formRef = useRef<HTMLFormElement>(null);
-
-    const selectedJenis = useMemo(
-        () => jenisPendaftaranOptions.find((item) => String(item.id) === data.jenis_pendaftaran_id) ?? null,
-        [jenisPendaftaranOptions, data.jenis_pendaftaran_id],
-    );
-    const isPindahan = (selectedJenis?.kode ?? '').toUpperCase() === 'PINDAHAN';
-    const hasOptions = jenisPendaftaranOptions.length > 0 && gelombangPpdbOptions.length > 0;
+    const hasOptions = rombelOptions.length > 0 && gelombangPpdbOptions.length > 0;
     const openedGelombang = gelombangPpdbOptions[0] ?? null;
 
     useEffect(() => {
@@ -222,6 +307,28 @@ export default function Pendaftaran({
             setData((prev) => ({ ...prev, gelombang_ppdb_id: String(openedGelombang.id) }));
         }
     }, [openedGelombang]);
+
+    useEffect(() => {
+        void (async () => {
+            try {
+                const response = await fetch('/api/v1/master/rombels?per_page=100&page=1', {
+                    headers: {
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                });
+
+                if (!response.ok) {
+                    return;
+                }
+
+                const result = (await response.json()) as { data: SelectOption[] };
+                setRombelOptions(result.data ?? []);
+            } catch {
+                // ignore errors silently
+            }
+        })();
+    }, []);
 
     const fetchRegionOptions = async (url: string): Promise<RegionOption[]> => {
         const response = await fetch(url, {
@@ -339,8 +446,8 @@ export default function Pendaftaran({
             clientErrors.setuju_ketentuan = 'Anda harus menyetujui ketentuan sebelum mengirim formulir.';
         }
 
-        if (isPindahan && !data.kelas_id) {
-            clientErrors.kelas_id = 'Kelas tujuan wajib dipilih untuk pendaftaran pindahan.';
+        if (!data.rombel_id) {
+            clientErrors.rombel_id = 'Rombel wajib dipilih.';
         }
 
         if (data.asal_sekolah_tipe === 'lainnya' && !data.asal_sekolah_lainnya.trim()) {
@@ -393,8 +500,8 @@ export default function Pendaftaran({
                 kabupaten_code: normalizeCode(data.kabupaten_code),
                 kecamatan_code: normalizeCode(data.kecamatan_code),
                 desa_code: normalizeCode(data.desa_code),
-                kelas_id: data.kelas_id ? Number(data.kelas_id) : null,
-                jenis_pendaftaran_id: Number(data.jenis_pendaftaran_id),
+                kelas_id: null,
+            rombel_id: Number(data.rombel_id),
                 gelombang_ppdb_id: Number(data.gelombang_ppdb_id),
                 jalur_pendaftaran: data.jalur_pendaftaran || null,
                 nik: data.nik || null,
@@ -403,17 +510,31 @@ export default function Pendaftaran({
                 sdm_unit_kerja: data.is_sdm_almultazam ? data.sdm_unit_kerja : null,
             };
 
-            const response = await fetch('/api/v1/ppdb/pendaftaran/submit', {
+            await ensureCsrfCookie();
+
+            const doSubmit = async (): Promise<Response> => fetch('/api/v1/ppdb/pendaftaran/submit', {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers: {
                     'Content-Type': 'application/json',
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
+                    ...getCsrfHeaders(),
                 },
                 body: JSON.stringify(payload),
             });
 
+            let response = await doSubmit();
+
+            if (response.status === 419) {
+                await ensureCsrfCookie();
+                response = await doSubmit();
+            }
+
             if (response.ok) {
+                const contentType = response.headers.get('content-type') ?? '';
+                if (!contentType.includes('application/json')) {
+                    throw new Error('Respons server tidak valid (bukan JSON).');
+                }
+
                 const result = (await response.json()) as ApiSuccessResponse;
 
                 const autoLoginUsername = result.data?.akun?.username;
@@ -449,14 +570,22 @@ export default function Pendaftaran({
                 return;
             }
 
-            const errorResult = (await response.json()) as ApiErrorResponse;
+            const errorContentType = response.headers.get('content-type') ?? '';
+            const errorResult = errorContentType.includes('application/json')
+                ? ((await response.json()) as ApiErrorResponse)
+                : {};
             const nextErrors: Record<string, string> = {};
             Object.entries(errorResult.errors ?? {}).forEach(([key, value]) => {
                 nextErrors[key] = value[0] ?? 'Data tidak valid.';
             });
 
             setErrors(nextErrors);
-            setServerMessage(errorResult.message ?? 'Terjadi kesalahan saat mengirim formulir.');
+            setServerMessage(
+                errorResult.message
+                    ?? (response.status === 419
+                        ? 'Sesi keamanan berakhir. Silakan refresh halaman lalu kirim ulang.'
+                        : 'Terjadi kesalahan saat mengirim formulir.'),
+            );
             setIsRedirecting(false);
         } catch {
             setServerMessage('Koneksi ke server gagal. Silakan coba lagi.');
@@ -634,7 +763,7 @@ export default function Pendaftaran({
                                         <AlertCircle className="h-4 w-4 text-red-700" />
                                         <AlertTitle>Konfigurasi Pendaftaran Belum Siap</AlertTitle>
                                         <AlertDescription>
-                                            Jenis pendaftaran atau gelombang PPDB aktif belum tersedia. Silakan hubungi admin.
+                                            Rombel atau gelombang PPDB aktif belum tersedia. Silakan hubungi admin.
                                         </AlertDescription>
                                     </Alert>
                                 )}
@@ -646,56 +775,27 @@ export default function Pendaftaran({
                                         <h2 className="text-xl font-black text-slate-900">1. Data Pendaftaran</h2>
                                     </div>
                                    
-                                    <div className={`grid gap-4 ${isPindahan ? 'md:grid-cols-2' : 'md:grid-cols-1'}`}>
-                                <div className="space-y-2">
-                                    <Label htmlFor="jenis_pendaftaran_id">Jenis Pendaftaran *</Label>
-                                    <Select
-                                        value={data.jenis_pendaftaran_id}
-                                        onValueChange={(value) => {
-                                            setField('jenis_pendaftaran_id', value);
-                                            const pickedJenis = jenisPendaftaranOptions.find((item) => String(item.id) === value);
-                                            if ((pickedJenis?.kode ?? '').toUpperCase() !== 'PINDAHAN') {
-                                                setField('kelas_id', '');
-                                            }
-                                        }}
-                                        disabled={!hasOptions}
-                                    >
-                                        <SelectTrigger id="jenis_pendaftaran_id" className="w-full">
-                                            <SelectValue placeholder="Pilih jenis pendaftaran" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {jenisPendaftaranOptions.map((item) => (
-                                                <SelectItem key={item.id} value={String(item.id)}>
-                                                    {item.nama} ({item.kode})
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <InputError message={errors.jenis_pendaftaran_id} />
-                                </div>
-
-                                {isPindahan && (
-                                    <div className="space-y-2">
-                                        <Label htmlFor="kelas_id">Kelas Tujuan *</Label>
-                                        <Select
-                                            value={data.kelas_id}
-                                            onValueChange={(value) => setField('kelas_id', value)}
-                                            disabled={!hasOptions}
-                                        >
-                                            <SelectTrigger id="kelas_id" className="w-full">
-                                                <SelectValue placeholder="Pilih kelas tujuan" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {kelasOptions.map((item) => (
-                                                    <SelectItem key={item.id} value={String(item.id)}>
-                                                        {item.nama} ({item.kode})
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                        <InputError message={errors.kelas_id} />
-                                    </div>
-                                )}
+                                    <div className="grid gap-4 md:grid-cols-1">
+                                        <div className="space-y-2">
+                                            <Label htmlFor="rombel_id">Rombel *</Label>
+                                            <Select
+                                                value={data.rombel_id}
+                                                onValueChange={(value) => setField('rombel_id', value)}
+                                                disabled={!hasOptions}
+                                            >
+                                                <SelectTrigger id="rombel_id" className="w-full">
+                                                    <SelectValue placeholder="Pilih rombel" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {rombelOptions.map((item) => (
+                                                        <SelectItem key={item.id} value={String(item.id)}>
+                                                            {item.nama} ({item.kode})
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                            <InputError message={errors.rombel_id} />
+                                        </div>
                                     </div>
                                 </section>
 
@@ -705,6 +805,17 @@ export default function Pendaftaran({
                                         <p className="text-[15px] text-slate-600">Pastikan identitas calon santri sesuai dokumen resmi.</p>
                                     </div>
                                     <div className="grid gap-4 md:grid-cols-2">
+                                <div className="space-y-2">
+                                    <Label htmlFor="nik">NIK (16 digit)</Label>
+                                    <Input
+                                        id="nik"
+                                        value={data.nik}
+                                        onChange={(event) => setField('nik', event.target.value.replace(/\D/g, '').slice(0, 16))}
+                                        inputMode="numeric"
+                                        maxLength={16}
+                                    />
+                                    <InputError message={errors.nik} />
+                                </div>
                                 <div className="space-y-2">
                                     <Label htmlFor="nama_lengkap">Nama Lengkap *</Label>
                                     <Input
@@ -717,15 +828,14 @@ export default function Pendaftaran({
                                     <InputError message={errors.nama_lengkap} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="nik">NIK (16 digit)</Label>
+                                    <Label htmlFor="nama_panggilan">Nama Panggilan</Label>
                                     <Input
-                                        id="nik"
-                                        value={data.nik}
-                                        onChange={(event) => setField('nik', event.target.value.replace(/\D/g, '').slice(0, 16))}
-                                        inputMode="numeric"
-                                        maxLength={16}
+                                        id="nama_panggilan"
+                                        value={data.nama_panggilan}
+                                        onChange={(event) => setField('nama_panggilan', event.target.value)}
+                                        maxLength={100}
                                     />
-                                    <InputError message={errors.nik} />
+                                    <InputError message={errors.nama_panggilan} />
                                 </div>
                                 <div className="space-y-2">
                                     <Label htmlFor="jenis_kelamin">Jenis Kelamin *</Label>
@@ -744,6 +854,17 @@ export default function Pendaftaran({
                                     <InputError message={errors.jenis_kelamin} />
                                 </div>
                                 <div className="space-y-2">
+                                    <Label htmlFor="tempat_lahir">Tempat Lahir *</Label>
+                                    <Input
+                                        id="tempat_lahir"
+                                        value={data.tempat_lahir}
+                                        onChange={(event) => setField('tempat_lahir', event.target.value)}
+                                        maxLength={100}
+                                        required
+                                    />
+                                    <InputError message={errors.tempat_lahir} />
+                                </div>
+                                <div className="space-y-2">
                                     <Label htmlFor="tanggal_lahir">Tanggal Lahir *</Label>
                                     <Input
                                         id="tanggal_lahir"
@@ -755,18 +876,27 @@ export default function Pendaftaran({
                                     <InputError message={errors.tanggal_lahir} />
                                 </div>
                                 <div className="space-y-2">
-                                    <Label htmlFor="tempat_lahir">Tempat Lahir *</Label>
+                                    <Label htmlFor="hobi">Hobi</Label>
                                     <Input
-                                        id="tempat_lahir"
-                                        value={data.tempat_lahir}
-                                        onChange={(event) => setField('tempat_lahir', event.target.value)}
-                                        maxLength={100}
-                                        required
+                                        id="hobi"
+                                        value={data.hobi}
+                                        onChange={(event) => setField('hobi', event.target.value)}
+                                        maxLength={150}
                                     />
-                                    <InputError message={errors.tempat_lahir} />
+                                    <InputError message={errors.hobi} />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="cita_cita">Cita-cita</Label>
+                                    <Input
+                                        id="cita_cita"
+                                        value={data.cita_cita}
+                                        onChange={(event) => setField('cita_cita', event.target.value)}
+                                        maxLength={150}
+                                    />
+                                    <InputError message={errors.cita_cita} />
                                 </div>
 
-                                <div className="space-y-2">
+                                <div className="hidden space-y-2">
                                     <Label htmlFor="asal_sekolah_tipe">Asal Sekolah *</Label>
                                     <Select
                                         value={data.asal_sekolah_tipe}
@@ -789,7 +919,7 @@ export default function Pendaftaran({
                                 </div>
 
                                 {data.asal_sekolah_tipe === 'lainnya' && (
-                                    <div className="space-y-2 md:col-span-2">
+                                    <div className="hidden space-y-2 md:col-span-2">
                                         <Label htmlFor="asal_sekolah_lainnya">Nama Sekolah Asal *</Label>
                                         <Input
                                             id="asal_sekolah_lainnya"
@@ -947,124 +1077,233 @@ export default function Pendaftaran({
                                         <h2 className="text-xl font-black text-slate-900">4. Data Orang Tua/Wali</h2>
                                         <p className="text-[15px] text-slate-600">Gunakan nomor HP aktif untuk komunikasi lanjutan.</p>
                                     </div>
-                                    <div className="grid gap-4 md:grid-cols-2">
-                                <div className="space-y-2">
-                                    <Label htmlFor="nama_ayah">Nama Ayah *</Label>
-                                    <Input
-                                        id="nama_ayah"
-                                        value={data.nama_ayah}
-                                        onChange={(event) => setField('nama_ayah', event.target.value)}
-                                        maxLength={150}
-                                        required
-                                    />
-                                    <InputError message={errors.nama_ayah} />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label htmlFor="pendidikan_ayah">Pendidikan Ayah</Label>
-                                    <Select value={data.pendidikan_ayah} onValueChange={(value) => setField('pendidikan_ayah', value)}>
-                                        <SelectTrigger id="pendidikan_ayah" className="w-full">
-                                            <SelectValue placeholder="Pilih pendidikan terakhir" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {pendidikanOptions.map((item) => (
-                                                <SelectItem key={item} value={item}>
-                                                    {item}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <InputError message={errors.pendidikan_ayah} />
-                                </div>
+                                    <div className="grid gap-6 xl:grid-cols-2">
+                                        <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                                            <h3 className="text-lg font-black text-slate-900">Ayah</h3>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="nama_ayah">Nama Ayah *</Label>
+                                                <Input
+                                                    id="nama_ayah"
+                                                    value={data.nama_ayah}
+                                                    onChange={(event) => setField('nama_ayah', event.target.value)}
+                                                    maxLength={150}
+                                                    required
+                                                />
+                                                <InputError message={errors.nama_ayah} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="tempat_lahir_ayah">Tempat Lahir Ayah</Label>
+                                                <Input
+                                                    id="tempat_lahir_ayah"
+                                                    value={data.tempat_lahir_ayah}
+                                                    onChange={(event) => setField('tempat_lahir_ayah', event.target.value)}
+                                                    maxLength={100}
+                                                />
+                                                <InputError message={errors.tempat_lahir_ayah} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="tanggal_lahir_ayah">Tanggal Lahir Ayah</Label>
+                                                <Input
+                                                    id="tanggal_lahir_ayah"
+                                                    type="date"
+                                                    value={data.tanggal_lahir_ayah}
+                                                    onChange={(event) => setField('tanggal_lahir_ayah', event.target.value)}
+                                                />
+                                                <InputError message={errors.tanggal_lahir_ayah} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="pekerjaan_ayah">Pekerjaan Ayah</Label>
+                                                <Select value={data.pekerjaan_ayah} onValueChange={(value) => setField('pekerjaan_ayah', value)}>
+                                                    <SelectTrigger id="pekerjaan_ayah" className="w-full">
+                                                        <SelectValue placeholder="Pilih pekerjaan" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {pekerjaanOptions.map((item) => (
+                                                            <SelectItem key={item} value={item}>
+                                                                {item}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <InputError message={errors.pekerjaan_ayah} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="penghasilan_ayah">Penghasilan Ayah</Label>
+                                                <Select value={data.penghasilan_ayah} onValueChange={(value) => setField('penghasilan_ayah', value)}>
+                                                    <SelectTrigger id="penghasilan_ayah" className="w-full">
+                                                        <SelectValue placeholder="Pilih rentang penghasilan" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {penghasilanOptions.map((item) => (
+                                                            <SelectItem key={item} value={item}>
+                                                                {item}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <InputError message={errors.penghasilan_ayah} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="pendidikan_ayah">Pendidikan Ayah</Label>
+                                                <Select value={data.pendidikan_ayah} onValueChange={(value) => setField('pendidikan_ayah', value)}>
+                                                    <SelectTrigger id="pendidikan_ayah" className="w-full">
+                                                        <SelectValue placeholder="Pilih pendidikan terakhir" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {pendidikanOptions.map((item) => (
+                                                            <SelectItem key={item} value={item}>
+                                                                {item}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <InputError message={errors.pendidikan_ayah} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="no_hp_ayah">No. HP Ayah *</Label>
+                                                <Input
+                                                    id="no_hp_ayah"
+                                                    value={data.no_hp_ayah}
+                                                    onChange={(event) => setField('no_hp_ayah', event.target.value)}
+                                                    maxLength={20}
+                                                    required
+                                                />
+                                                <InputError message={errors.no_hp_ayah} />
+                                            </div>
+                                        </div>
 
-                                <div className="space-y-2">
-                                    <Label htmlFor="no_hp_ayah">No. HP Ayah *</Label>
-                                    <Input
-                                        id="no_hp_ayah"
-                                        value={data.no_hp_ayah}
-                                        onChange={(event) => setField('no_hp_ayah', event.target.value)}
-                                        maxLength={20}
-                                        required
-                                    />
-                                    <InputError message={errors.no_hp_ayah} />
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label htmlFor="nama_ibu">Nama Ibu *</Label>
-                                    <Input
-                                        id="nama_ibu"
-                                        value={data.nama_ibu}
-                                        onChange={(event) => setField('nama_ibu', event.target.value)}
-                                        maxLength={150}
-                                        required
-                                    />
-                                    <InputError message={errors.nama_ibu} />
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label htmlFor="pendidikan_ibu">Pendidikan Ibu</Label>
-                                    <Select value={data.pendidikan_ibu} onValueChange={(value) => setField('pendidikan_ibu', value)}>
-                                        <SelectTrigger id="pendidikan_ibu" className="w-full">
-                                            <SelectValue placeholder="Pilih pendidikan terakhir" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {pendidikanOptions.map((item) => (
-                                                <SelectItem key={item} value={item}>
-                                                    {item}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <InputError message={errors.pendidikan_ibu} />
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label htmlFor="no_hp_ibu">No. HP Ibu *</Label>
-                                    <Input
-                                        id="no_hp_ibu"
-                                        value={data.no_hp_ibu}
-                                        onChange={(event) => setField('no_hp_ibu', event.target.value)}
-                                        maxLength={20}
-                                        required
-                                    />
-                                    <InputError message={errors.no_hp_ibu} />
-                                </div>
-
-                                <div className="space-y-2 md:col-span-2">
-                                    <Label htmlFor="is_sdm_almultazam">Apakah ayah/ibu bekerja di Al-Multazam?</Label>
-                                    <Select
-                                        value={data.is_sdm_almultazam ? '1' : '0'}
-                                        onValueChange={(value) => {
-                                            const isSdm = value === '1';
-                                            setField('is_sdm_almultazam', isSdm);
-                                            if (!isSdm) {
-                                                setField('sdm_unit_kerja', '');
-                                            }
-                                        }}
-                                    >
-                                        <SelectTrigger id="is_sdm_almultazam" className="w-full">
-                                            <SelectValue placeholder="Pilih jawaban" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="0">Tidak</SelectItem>
-                                            <SelectItem value="1">Ya</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                  
-                                </div>
-
-                                {data.is_sdm_almultazam && (
-                                    <div className="space-y-2 md:col-span-2">
-                                        <Label htmlFor="sdm_unit_kerja">Posisi / Unit Kerja di Al-Multazam *</Label>
-                                        <Input
-                                            id="sdm_unit_kerja"
-                                            value={data.sdm_unit_kerja}
-                                            onChange={(event) => setField('sdm_unit_kerja', event.target.value)}
-                                            placeholder="Contoh: Guru SD, Staf TU, Keuangan, dll."
-                                            maxLength={150}
-                                        />
-                                        <InputError message={errors.sdm_unit_kerja} />
+                                        <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                                            <h3 className="text-lg font-black text-slate-900">Ibu</h3>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="nama_ibu">Nama Ibu *</Label>
+                                                <Input
+                                                    id="nama_ibu"
+                                                    value={data.nama_ibu}
+                                                    onChange={(event) => setField('nama_ibu', event.target.value)}
+                                                    maxLength={150}
+                                                    required
+                                                />
+                                                <InputError message={errors.nama_ibu} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="tempat_lahir_ibu">Tempat Lahir Ibu</Label>
+                                                <Input
+                                                    id="tempat_lahir_ibu"
+                                                    value={data.tempat_lahir_ibu}
+                                                    onChange={(event) => setField('tempat_lahir_ibu', event.target.value)}
+                                                    maxLength={100}
+                                                />
+                                                <InputError message={errors.tempat_lahir_ibu} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="tanggal_lahir_ibu">Tanggal Lahir Ibu</Label>
+                                                <Input
+                                                    id="tanggal_lahir_ibu"
+                                                    type="date"
+                                                    value={data.tanggal_lahir_ibu}
+                                                    onChange={(event) => setField('tanggal_lahir_ibu', event.target.value)}
+                                                />
+                                                <InputError message={errors.tanggal_lahir_ibu} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="pekerjaan_ibu">Pekerjaan Ibu</Label>
+                                                <Select value={data.pekerjaan_ibu} onValueChange={(value) => setField('pekerjaan_ibu', value)}>
+                                                    <SelectTrigger id="pekerjaan_ibu" className="w-full">
+                                                        <SelectValue placeholder="Pilih pekerjaan" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {pekerjaanOptions.map((item) => (
+                                                            <SelectItem key={item} value={item}>
+                                                                {item}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <InputError message={errors.pekerjaan_ibu} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="penghasilan_ibu">Penghasilan Ibu</Label>
+                                                <Select value={data.penghasilan_ibu} onValueChange={(value) => setField('penghasilan_ibu', value)}>
+                                                    <SelectTrigger id="penghasilan_ibu" className="w-full">
+                                                        <SelectValue placeholder="Pilih rentang penghasilan" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {penghasilanOptions.map((item) => (
+                                                            <SelectItem key={item} value={item}>
+                                                                {item}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <InputError message={errors.penghasilan_ibu} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="pendidikan_ibu">Pendidikan Ibu</Label>
+                                                <Select value={data.pendidikan_ibu} onValueChange={(value) => setField('pendidikan_ibu', value)}>
+                                                    <SelectTrigger id="pendidikan_ibu" className="w-full">
+                                                        <SelectValue placeholder="Pilih pendidikan terakhir" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {pendidikanOptions.map((item) => (
+                                                            <SelectItem key={item} value={item}>
+                                                                {item}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <InputError message={errors.pendidikan_ibu} />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="no_hp_ibu">No. HP Ibu *</Label>
+                                                <Input
+                                                    id="no_hp_ibu"
+                                                    value={data.no_hp_ibu}
+                                                    onChange={(event) => setField('no_hp_ibu', event.target.value)}
+                                                    maxLength={20}
+                                                    required
+                                                />
+                                                <InputError message={errors.no_hp_ibu} />
+                                            </div>
+                                        </div>
                                     </div>
-                                )}
+
+                                    <div className="space-y-4">
+                                        <div className="space-y-2">
+                                            <Label htmlFor="is_sdm_almultazam">Apakah ayah/ibu bekerja di Al-Multazam?</Label>
+                                            <Select
+                                                value={data.is_sdm_almultazam ? '1' : '0'}
+                                                onValueChange={(value) => {
+                                                    const isSdm = value === '1';
+                                                    setField('is_sdm_almultazam', isSdm);
+                                                    if (!isSdm) {
+                                                        setField('sdm_unit_kerja', '');
+                                                    }
+                                                }}
+                                            >
+                                                <SelectTrigger id="is_sdm_almultazam" className="w-full">
+                                                    <SelectValue placeholder="Pilih jawaban" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="0">Tidak</SelectItem>
+                                                    <SelectItem value="1">Ya</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                            <InputError message={errors.is_sdm_almultazam} />
+                                        </div>
+
+                                        {data.is_sdm_almultazam && (
+                                            <div className="space-y-2">
+                                                <Label htmlFor="sdm_unit_kerja">Posisi / Unit Kerja di Al-Multazam *</Label>
+                                                <Input
+                                                    id="sdm_unit_kerja"
+                                                    value={data.sdm_unit_kerja}
+                                                    onChange={(event) => setField('sdm_unit_kerja', event.target.value)}
+                                                    placeholder="Contoh: Guru SD, Staf TU, Keuangan, dll."
+                                                    maxLength={150}
+                                                />
+                                                <InputError message={errors.sdm_unit_kerja} />
+                                            </div>
+                                        )}
                                     </div>
                                 </section>
 

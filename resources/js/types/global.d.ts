@@ -22,6 +22,11 @@ declare module '@inertiajs/core' {
             sidebarOpen: boolean;
             currentTeam: Team | null;
             teams: Team[];
+            navigation?: {
+                teamSlug: string | null;
+                role: string | null;
+                visibleMenuKeys: string[];
+            };
             [key: string]: unknown;
         };
     }

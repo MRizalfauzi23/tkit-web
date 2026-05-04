@@ -31,9 +31,12 @@ class SaveEraportSkalaCapaianRequest extends FormRequest
                 Rule::unique('eraport_skala_capaians', 'kode')->ignore($this->route('eraport_skala_capaian')),
             ],
             'nama' => ['required', 'string', 'max:100'],
-            'min_nilai' => ['nullable', 'integer', 'between:0,100', 'required_with:max_nilai'],
-            'max_nilai' => ['nullable', 'integer', 'between:0,100', 'required_with:min_nilai'],
-            'urutan' => ['sometimes', 'integer', 'min:1'],
+            'nilai' => [
+                'required',
+                'integer',
+                'between:1,4',
+                Rule::unique('eraport_skala_capaians', 'nilai')->ignore($this->route('eraport_skala_capaian')),
+            ],
             'deskripsi' => ['nullable', 'string'],
             'is_active' => ['sometimes', 'boolean'],
         ];
@@ -42,35 +45,23 @@ class SaveEraportSkalaCapaianRequest extends FormRequest
     public function withValidator($validator): void
     {
         $validator->after(function ($validator): void {
-            $min = $this->input('min_nilai');
-            $max = $this->input('max_nilai');
-
-            if ($min !== null && $max !== null && (int) $min > (int) $max) {
-                $validator->errors()->add('min_nilai', 'Nilai minimum tidak boleh lebih besar dari nilai maksimum.');
+            $nilai = $this->input('nilai');
+            if ($nilai === null) {
                 return;
             }
 
-            if ($min === null || $max === null) {
-                return;
-            }
-
-            $newMin = (int) $min;
-            $newMax = (int) $max;
+            $newNilai = (int) $nilai;
             $currentId = $this->route('eraport_skala_capaian')?->id;
 
-            $hasOverlap = EraportSkalaCapaian::query()
+            $exists = EraportSkalaCapaian::query()
                 ->when($currentId !== null, fn ($query) => $query->whereKeyNot($currentId))
-                ->where(function ($query) use ($newMin, $newMax): void {
-                    $query
-                        ->whereRaw('COALESCE(min_nilai, 0) <= ?', [$newMax])
-                        ->whereRaw('COALESCE(max_nilai, 100) >= ?', [$newMin]);
-                })
+                ->where('nilai', $newNilai)
                 ->exists();
 
-            if ($hasOverlap) {
+            if ($exists) {
                 $validator->errors()->add(
-                    'min_nilai',
-                    'Rentang nilai bertabrakan dengan skala capaian lain. Gunakan rentang yang tidak overlap.',
+                    'nilai',
+                    'Nilai sudah dipakai pada skala capaian lain.',
                 );
             }
         });

@@ -36,6 +36,11 @@ class SaveUserRequest extends FormRequest
             'role' => ['required', 'string', 'max:100'],
             'is_active' => ['sometimes', 'boolean'],
             'password' => [$this->isMethod('post') ? 'required' : 'nullable', 'string', 'min:6', 'max:255'],
+            'team_ids' => ['sometimes', 'array'],
+            'team_ids.*' => [
+                'integer',
+                Rule::exists('teams', 'id'),
+            ],
         ];
     }
 }

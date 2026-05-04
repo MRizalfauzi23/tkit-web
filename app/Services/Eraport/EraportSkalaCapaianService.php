@@ -13,7 +13,7 @@ class EraportSkalaCapaianService
     public function paginate(int $perPage = 10): LengthAwarePaginator
     {
         return EraportSkalaCapaian::query()
-            ->orderBy('urutan')
+            ->orderBy('nilai')
             ->orderByDesc('id')
             ->paginate($perPage);
     }
@@ -44,4 +44,3 @@ class EraportSkalaCapaianService
         $skalaCapaian->delete();
     }
 }
-

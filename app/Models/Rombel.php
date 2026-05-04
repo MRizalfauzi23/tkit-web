@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToCurrentTeam;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Rombel extends Model
 {
-    use HasFactory;
+    use BelongsToCurrentTeam, HasFactory;
 
     protected $fillable = [
         'kelas_id',
@@ -33,4 +34,6 @@ class Rombel extends Model
         return $this->belongsTo(Kelas::class);
     }
 }
+
+
 

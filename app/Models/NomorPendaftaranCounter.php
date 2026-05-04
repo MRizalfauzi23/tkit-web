@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToCurrentTeam;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class NomorPendaftaranCounter extends Model
 {
-    use HasFactory;
+    use BelongsToCurrentTeam, HasFactory;
 
     protected $fillable = [
         'tahun_ajaran_id',
@@ -33,3 +34,5 @@ class NomorPendaftaranCounter extends Model
         return $this->belongsTo(JenisPendaftaran::class);
     }
 }
+
+

@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToCurrentTeam;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Surat extends Model
 {
-    use HasFactory;
+    use BelongsToCurrentTeam, HasFactory;
 
     protected $fillable = [
         'kode',
@@ -25,3 +26,5 @@ class Surat extends Model
         ];
     }
 }
+
+

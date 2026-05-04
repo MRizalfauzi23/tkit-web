@@ -339,7 +339,7 @@ Route::middleware(['auth'])->get('/user/raport/{eraport_raport}/print', function
     ]);
 })->name('user.raport.print');
 
-Route::prefix('{current_team}')
+Route::prefix('{current_team?}')
     ->middleware(['auth', 'verified', EnsureTeamMembership::class])
     ->group(function () use ($buildEraportPrintPayload) {
         Route::get('dashboard', function () {
@@ -655,6 +655,11 @@ Route::prefix('{current_team}')
 
         Route::prefix('prs')->group(function (): void {
             Route::inertia('data-prs', 'prs/data-prs')->name('prs.data-prs');
+            Route::get('data-prs/{pendaftar}', function (string $current_team, Pendaftar $pendaftar) {
+                return Inertia::render('prs/data-prs-detail', [
+                    'pendaftarId' => $pendaftar->id,
+                ]);
+            })->name('prs.data-prs.detail');
             Route::get('data-angket/{session}', function (string $current_team, Request $request, AngketPendaftarSession $session) {
                 return Inertia::render('prs/data-angket-detail', [
                     'sessionId' => $session->id,
@@ -673,6 +678,8 @@ Route::prefix('{current_team}')
 
             Route::middleware('permission:eraport.observasi.manage')->group(function (): void {
                 Route::inertia('observasis', 'eraport/data-observasis')->name('eraport.observasis');
+                Route::inertia('daily-assessments', 'eraport/data-daily-assessments')->name('eraport.daily-assessments');
+                Route::inertia('daily-assessments/matrix', 'eraport/data-daily-assessment-matrix')->name('eraport.daily-assessments.matrix');
             });
 
             Route::middleware('permission:eraport.raport.manage|eraport.raport.validate|eraport.raport.publish')

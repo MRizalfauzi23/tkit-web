@@ -4,6 +4,7 @@ import CreateTeamModal from '@/components/create-team-modal';
 import Heading from '@/components/heading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import {
     Tooltip,
     TooltipContent,
@@ -24,47 +25,61 @@ export default function TeamsIndex({ teams }: Props) {
 
             <h1 className="sr-only">Teams</h1>
 
-            <div className="flex flex-col space-y-6">
-                <div className="flex items-center justify-between">
-                    <Heading
-                        variant="small"
-                        title="Teams"
-                        description="Manage your teams and team memberships"
-                    />
+            <div className="space-y-5">
+                <Card className="border-0 ring-1 ring-foreground/10">
+                    <CardHeader className="flex flex-col gap-4 border-b sm:flex-row sm:items-center sm:justify-between">
+                        <Heading
+                            variant="small"
+                            title="Teams"
+                            description="Manage your teams and team memberships"
+                        />
 
-                    <CreateTeamModal>
-                        <Button data-test="teams-new-team-button">
-                            <Plus /> New team
-                        </Button>
-                    </CreateTeamModal>
-                </div>
-
-                <div className="space-y-3">
-                    {teams.map((team) => (
-                        <div
-                            key={team.id}
-                            data-test="team-row"
-                            className="flex items-center justify-between rounded-lg border p-4"
-                        >
-                            <div className="flex items-center gap-4">
-                                <div>
-                                    <div className="flex items-center gap-2">
-                                        <span className="font-medium">
-                                            {team.name}
-                                        </span>
-                                        {team.isPersonal ? (
-                                            <Badge variant="secondary">
-                                                Personal
-                                            </Badge>
-                                        ) : null}
-                                    </div>
-                                    <span className="text-sm text-muted-foreground">
-                                        {team.roleLabel}
-                                    </span>
-                                </div>
+                        <CreateTeamModal>
+                            <Button data-test="teams-new-team-button">
+                                <Plus className="h-4 w-4" /> New team
+                            </Button>
+                        </CreateTeamModal>
+                    </CardHeader>
+                    <CardContent className="pt-4">
+                        {teams.length === 0 ? (
+                            <div className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
+                                You don&apos;t belong to any teams yet.
                             </div>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                You belong to {teams.length}{' '}
+                                {teams.length > 1 ? 'teams' : 'team'}.
+                            </p>
+                        )}
+                    </CardContent>
+                </Card>
 
-                            <TooltipProvider>
+                <div className="space-y-2">
+                    <TooltipProvider>
+                        {teams.map((team) => (
+                            <div
+                                key={team.id}
+                                data-test="team-row"
+                                className="flex items-center justify-between rounded-xl border bg-card px-4 py-3 transition-colors hover:bg-muted/30"
+                            >
+                                <div className="flex items-center gap-3">
+                                    <div>
+                                        <div className="flex items-center gap-2">
+                                            <span className="font-medium">
+                                                {team.name}
+                                            </span>
+                                            {team.isPersonal ? (
+                                                <Badge variant="secondary">
+                                                    Personal
+                                                </Badge>
+                                            ) : null}
+                                        </div>
+                                        <span className="text-sm text-muted-foreground">
+                                            {team.roleLabel}
+                                        </span>
+                                    </div>
+                                </div>
+
                                 <div className="flex items-center gap-2">
                                     {team.role === 'member' ? (
                                         <Tooltip>
@@ -75,9 +90,7 @@ export default function TeamsIndex({ teams }: Props) {
                                                     data-test="team-view-button"
                                                     asChild
                                                 >
-                                                    <Link
-                                                        href={edit(team.slug)}
-                                                    >
+                                                    <Link href={edit(team.slug)}>
                                                         <Eye className="h-4 w-4" />
                                                     </Link>
                                                 </Button>
@@ -95,9 +108,7 @@ export default function TeamsIndex({ teams }: Props) {
                                                     data-test="team-edit-button"
                                                     asChild
                                                 >
-                                                    <Link
-                                                        href={edit(team.slug)}
-                                                    >
+                                                    <Link href={edit(team.slug)}>
                                                         <Pencil className="h-4 w-4" />
                                                     </Link>
                                                 </Button>
@@ -108,15 +119,9 @@ export default function TeamsIndex({ teams }: Props) {
                                         </Tooltip>
                                     )}
                                 </div>
-                            </TooltipProvider>
-                        </div>
-                    ))}
-
-                    {teams.length === 0 ? (
-                        <p className="py-8 text-center text-muted-foreground">
-                            You don't belong to any teams yet.
-                        </p>
-                    ) : null}
+                            </div>
+                        ))}
+                    </TooltipProvider>
                 </div>
             </div>
         </>

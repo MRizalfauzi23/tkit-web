@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\Eraport\EraportIndikatorService;
+use App\Models\Team;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Artisan;
@@ -94,3 +95,268 @@ Artisan::command('eraport:sync-default-indikators {--kelompok=all : Pilih tk_a, 
 
     return 0;
 })->purpose('Sinkronisasi indikator default e-raport per kelompok TK');
+
+Artisan::command('teams:reassign-data
+    {--dry-run : Simulasikan tanpa update data}
+    {--fallback-team= : Slug team fallback jika user tidak punya current_team}
+    {--master-team= : Slug team untuk assign master data}
+', function (): int {
+    $isDryRun = (bool) $this->option('dry-run');
+    $fallbackTeamSlug = trim((string) $this->option('fallback-team'));
+    $masterTeamSlug = trim((string) $this->option('master-team'));
+
+    $fallbackTeamId = null;
+    if ($fallbackTeamSlug !== '') {
+        $fallbackTeamId = Team::query()->where('slug', $fallbackTeamSlug)->value('id');
+        if (! is_numeric($fallbackTeamId)) {
+            $this->error("Fallback team dengan slug '{$fallbackTeamSlug}' tidak ditemukan.");
+            return 1;
+        }
+    }
+
+    $masterTeamId = null;
+    if ($masterTeamSlug !== '') {
+        $masterTeamId = Team::query()->where('slug', $masterTeamSlug)->value('id');
+        if (! is_numeric($masterTeamId)) {
+            $this->error("Master team dengan slug '{$masterTeamSlug}' tidak ditemukan.");
+            return 1;
+        }
+    }
+
+    $this->line('Mode: '.($isDryRun ? 'DRY RUN' : 'EXECUTE'));
+    $this->line('Fallback team: '.($fallbackTeamSlug !== '' ? $fallbackTeamSlug : '-'));
+    $this->line('Master team: '.($masterTeamSlug !== '' ? $masterTeamSlug : '-'));
+
+    $summary = [];
+
+    $countAndMaybeUpdate = function (string $label, string $countSql, string $updateSql, array $bindings = []) use (&$summary, $isDryRun): void {
+        $row = DB::selectOne($countSql, $bindings);
+        $count = (int) (($row->total ?? 0));
+
+        if (! $isDryRun && $count > 0) {
+            DB::statement($updateSql, $bindings);
+        }
+
+        $summary[] = ['label' => $label, 'affected' => $count];
+        $this->line(sprintf('%s: %d row(s)%s', $label, $count, $isDryRun ? ' [dry-run]' : ''));
+    };
+
+    if ($fallbackTeamId !== null) {
+        $countAndMaybeUpdate(
+            'pendaftars <- users.current_team_id (with fallback)',
+            'SELECT COUNT(*) AS total
+             FROM pendaftars p
+             LEFT JOIN users u ON u.id = p.user_id
+             WHERE COALESCE(u.current_team_id, ?, p.team_id) <> p.team_id',
+            'UPDATE pendaftars p
+             LEFT JOIN users u ON u.id = p.user_id
+             SET p.team_id = COALESCE(u.current_team_id, ?, p.team_id)
+             WHERE COALESCE(u.current_team_id, ?, p.team_id) <> p.team_id',
+            [(int) $fallbackTeamId, (int) $fallbackTeamId, (int) $fallbackTeamId],
+        );
+    } else {
+        $countAndMaybeUpdate(
+            'pendaftars <- users.current_team_id',
+            'SELECT COUNT(*) AS total
+             FROM pendaftars p
+             INNER JOIN users u ON u.id = p.user_id
+             WHERE u.current_team_id IS NOT NULL
+             AND (p.team_id IS NULL OR p.team_id <> u.current_team_id)',
+            'UPDATE pendaftars p
+             INNER JOIN users u ON u.id = p.user_id
+             SET p.team_id = u.current_team_id
+             WHERE u.current_team_id IS NOT NULL
+             AND (p.team_id IS NULL OR p.team_id <> u.current_team_id)',
+        );
+    }
+
+    $propagation = [
+        [
+            'label' => 'pembayaran_seleksis <- pendaftars',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM pembayaran_seleksis t
+                        INNER JOIN pendaftars s ON s.id = t.pendaftar_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE pembayaran_seleksis t
+                         INNER JOIN pendaftars s ON s.id = t.pendaftar_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+        [
+            'label' => 'angket_pendaftar_sessions <- pendaftars',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM angket_pendaftar_sessions t
+                        INNER JOIN pendaftars s ON s.id = t.pendaftar_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE angket_pendaftar_sessions t
+                         INNER JOIN pendaftars s ON s.id = t.pendaftar_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+        [
+            'label' => 'angket_jawabans <- pendaftars',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM angket_jawabans t
+                        INNER JOIN pendaftars s ON s.id = t.pendaftar_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE angket_jawabans t
+                         INNER JOIN pendaftars s ON s.id = t.pendaftar_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+        [
+            'label' => 'eraport_raports <- pendaftars',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM eraport_raports t
+                        INNER JOIN pendaftars s ON s.id = t.pendaftar_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE eraport_raports t
+                         INNER JOIN pendaftars s ON s.id = t.pendaftar_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+        [
+            'label' => 'eraport_observasis <- pendaftars',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM eraport_observasis t
+                        INNER JOIN pendaftars s ON s.id = t.pendaftar_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE eraport_observasis t
+                         INNER JOIN pendaftars s ON s.id = t.pendaftar_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+        [
+            'label' => 'angket_jawaban_drafts <- angket_pendaftar_sessions',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM angket_jawaban_drafts t
+                        INNER JOIN angket_pendaftar_sessions s ON s.id = t.angket_pendaftar_session_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE angket_jawaban_drafts t
+                         INNER JOIN angket_pendaftar_sessions s ON s.id = t.angket_pendaftar_session_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+        [
+            'label' => 'eraport_raport_details <- eraport_raports',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM eraport_raport_details t
+                        INNER JOIN eraport_raports s ON s.id = t.eraport_raport_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE eraport_raport_details t
+                         INNER JOIN eraport_raports s ON s.id = t.eraport_raport_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+        [
+            'label' => 'eraport_activity_logs <- eraport_raports',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM eraport_activity_logs t
+                        INNER JOIN eraport_raports s ON s.id = t.eraport_raport_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE eraport_activity_logs t
+                         INNER JOIN eraport_raports s ON s.id = t.eraport_raport_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+        [
+            'label' => 'angket_sections <- angket_forms',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM angket_sections t
+                        INNER JOIN angket_forms s ON s.id = t.angket_form_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE angket_sections t
+                         INNER JOIN angket_forms s ON s.id = t.angket_form_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+        [
+            'label' => 'angket_pertanyaans <- angket_sections',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM angket_pertanyaans t
+                        INNER JOIN angket_sections s ON s.id = t.angket_section_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE angket_pertanyaans t
+                         INNER JOIN angket_sections s ON s.id = t.angket_section_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+        [
+            'label' => 'biaya_kriterias <- biayas',
+            'count' => 'SELECT COUNT(*) AS total
+                        FROM biaya_kriterias t
+                        INNER JOIN biayas s ON s.id = t.biaya_id
+                        WHERE s.team_id IS NOT NULL
+                        AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+            'update' => 'UPDATE biaya_kriterias t
+                         INNER JOIN biayas s ON s.id = t.biaya_id
+                         SET t.team_id = s.team_id
+                         WHERE s.team_id IS NOT NULL
+                         AND (t.team_id IS NULL OR t.team_id <> s.team_id)',
+        ],
+    ];
+
+    foreach ($propagation as $item) {
+        $countAndMaybeUpdate($item['label'], $item['count'], $item['update']);
+    }
+
+    if ($masterTeamId !== null) {
+        $masterTables = [
+            'tahun_ajarans',
+            'jenis_pembayarans',
+            'kelas',
+            'gelombang_ppdbs',
+            'tahaps',
+            'biayas',
+            'surats',
+            'jenis_pendaftarans',
+            'nomor_pendaftaran_counters',
+            'angket_forms',
+            'eraport_aspeks',
+            'eraport_skala_capaians',
+            'eraport_indikators',
+            'rombels',
+            'website_registration_infos',
+            'website_testimonials',
+            'website_facilities',
+            'website_galleries',
+        ];
+
+        foreach ($masterTables as $tableName) {
+            $label = "{$tableName} <- {$masterTeamSlug}";
+            $countSql = "SELECT COUNT(*) AS total FROM {$tableName} WHERE team_id IS NULL OR team_id <> ?";
+            $updateSql = "UPDATE {$tableName} SET team_id = ? WHERE team_id IS NULL OR team_id <> ?";
+            $countAndMaybeUpdate($label, $countSql, $updateSql, [(int) $masterTeamId, (int) $masterTeamId, (int) $masterTeamId]);
+        }
+    }
+
+    $total = collect($summary)->sum('affected');
+    $this->newLine();
+    $this->info('Selesai '.($isDryRun ? '(dry-run)' : '(execute)').". Total affected candidate: {$total} row(s).");
+
+    if ($masterTeamId === null) {
+        $this->warn('Master data belum di-assign team spesifik. Jika diperlukan, jalankan ulang dengan --master-team=<slug>.');
+    }
+
+    return 0;
+})->purpose('Re-assign data tenant per team dengan mode dry-run dan opsi assign master data');

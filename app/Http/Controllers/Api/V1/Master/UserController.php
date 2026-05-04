@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Master;
 
 use App\Http\Controllers\Api\V1\ApiController;
 use App\Http\Requests\Api\V1\Master\SaveUserRequest;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\Master\UserService;
 use Illuminate\Http\JsonResponse;
@@ -15,7 +16,10 @@ class UserController extends ApiController
 
     public function index(Request $request): JsonResponse
     {
-        $paginator = $this->userService->paginate($request->integer('per_page', 10));
+        $paginator = $this->userService->paginate(
+            $request->integer('per_page', 10),
+            $request->user(),
+        );
 
         return $this->successResponse(
             'Data users berhasil diambil.',
@@ -26,19 +30,19 @@ class UserController extends ApiController
 
     public function store(SaveUserRequest $request): JsonResponse
     {
-        $user = $this->userService->create($request->validated());
+        $user = $this->userService->create($request->validated(), $request->user());
 
         return $this->successResponse('User berhasil dibuat.', $user, [], 201);
     }
 
     public function show(User $user): JsonResponse
     {
-        return $this->successResponse('Detail user berhasil diambil.', $user);
+        return $this->successResponse('Detail user berhasil diambil.', $user->load('teams:id,name,slug'));
     }
 
     public function update(SaveUserRequest $request, User $user): JsonResponse
     {
-        $user = $this->userService->update($user, $request->validated());
+        $user = $this->userService->update($user, $request->validated(), $request->user());
 
         return $this->successResponse('User berhasil diperbarui.', $user);
     }
@@ -52,5 +56,18 @@ class UserController extends ApiController
         $this->userService->delete($user);
 
         return $this->successResponse('User berhasil dihapus.');
+    }
+
+    public function teams(Request $request): JsonResponse
+    {
+        $query = Team::query()->orderByRaw('LOWER(name)');
+
+        if (! $request->user()?->isSuperAdmin()) {
+            $query->where('is_personal', false);
+        }
+
+        $teams = $query->get(['id', 'name', 'slug']);
+
+        return $this->successResponse('Data teams berhasil diambil.', $teams);
     }
 }

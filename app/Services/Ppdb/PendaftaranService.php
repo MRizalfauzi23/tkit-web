@@ -5,6 +5,7 @@ namespace App\Services\Ppdb;
 use App\Models\GelombangPpdb;
 use App\Models\JenisPendaftaran;
 use App\Models\Pendaftar;
+use App\Models\Rombel;
 use App\Models\TahunAjaran;
 use App\Models\User;
 use App\Services\Notification\FcmNotificationDispatcher;
@@ -55,16 +56,28 @@ class PendaftaranService
                 ]);
             }
 
+            $rombel = Rombel::query()->whereKey($payload['rombel_id'])->first();
+            if ($rombel === null) {
+                throw ValidationException::withMessages([
+                    'rombel_id' => ['Rombel tidak ditemukan atau tidak aktif.'],
+                ]);
+            }
+
+            $payload['kelas_id'] = $rombel->kelas_id;
+            $payload['rombel_id'] = $rombel->id;
+
             $jenisPendaftaran = JenisPendaftaran::query()
-                ->whereKey($payload['jenis_pendaftaran_id'])
                 ->where('is_active', true)
+                ->orderBy('id')
                 ->first();
 
             if ($jenisPendaftaran === null) {
                 throw ValidationException::withMessages([
-                    'jenis_pendaftaran_id' => ['Jenis pendaftaran tidak aktif atau tidak ditemukan.'],
+                    'jenis_pendaftaran_id' => ['Jenis pendaftaran aktif tidak ditemukan.'],
                 ]);
             }
+
+            $payload['jenis_pendaftaran_id'] = $jenisPendaftaran->id;
 
             if (strtoupper((string) $jenisPendaftaran->kode) === 'PINDAHAN' && empty($payload['kelas_id'])) {
                 throw ValidationException::withMessages([
@@ -82,8 +95,20 @@ class PendaftaranService
 
             $nomorPendaftaran = $this->nomorPendaftaranService->generate($tahunAjaran->id, $jenisPendaftaran);
             $generatedEmail = Str::lower($nomorPendaftaran).'@ppdb.local';
-            $generatedUsername = $nomorPendaftaran;
-            $plainPassword = Str::upper(Str::random(8));
+
+            $lastUsername = User::query()
+                ->where('username', 'like', 'PRSB%')
+                ->lockForUpdate()
+                ->orderByDesc('username')
+                ->value('username');
+
+            $nextNumber = 1;
+            if ($lastUsername !== null && preg_match('/^PRSB(\d+)$/', $lastUsername, $matches)) {
+                $nextNumber = (int) $matches[1] + 1;
+            }
+
+            $generatedUsername = sprintf('PRSB%03d', $nextNumber);
+            $plainPassword = str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
 
             $user = User::create([
                 'name' => $payload['nama_lengkap'],

@@ -162,6 +162,13 @@ export default function MasterDataAngketBankSoalBuilder() {
         () => selectedTypeQuestions.find((question) => question.id === activeQuestionId) ?? null,
         [selectedTypeQuestions, activeQuestionId],
     );
+    const activeQuestionNumber = useMemo(() => {
+        if (!activeQuestionId) {
+            return 0;
+        }
+        const idx = selectedTypeQuestions.findIndex((question) => question.id === activeQuestionId);
+        return idx >= 0 ? idx + 1 : 0;
+    }, [selectedTypeQuestions, activeQuestionId]);
 
     useEffect(() => {
         if (selectedTypeQuestions.length === 0) {
@@ -392,62 +399,100 @@ export default function MasterDataAngketBankSoalBuilder() {
     return (
         <>
             <Head title="Buat Soal dari Bank Soal" />
-            <div className="space-y-6 bg-slate-50 px-4 py-5 md:px-6">
+            <div className="space-y-6 bg-slate-100/70 px-4 py-5 md:px-6">
                 {loading ? (
                     <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">Memuat data bank soal...</div>
                 ) : !detail ? (
                     <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-600">Data bank soal tidak ditemukan.</div>
                 ) : (
-                    <div className="mx-auto max-w-[1200px] space-y-6">
-                        <div className="flex flex-wrap items-end justify-between gap-3">
-                            <div>
-                                <nav className="mb-2 flex items-center gap-2 text-xs text-slate-500">
+                    <div className="mx-auto max-w-[1240px] space-y-6">
+                        <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-white via-white to-slate-50 p-5 shadow-sm md:p-6">
+                            <div className="flex flex-wrap items-start justify-between gap-4">
+                                <div>
+                                    <nav className="mb-2 flex items-center gap-2 text-xs text-slate-500">
                                     <span>Bank Soal</span>
                                     <span>/</span>
                                     <span>{detail.section.nama || '-'}</span>
                                     <span>/</span>
                                     <span className="font-bold text-blue-800">Input Soal Baru</span>
-                                </nav>
-                                <h1 className="text-2xl font-bold text-slate-900">Tambah Soal Baru</h1>
-                                <p className="text-sm text-slate-600">{detail.label}</p>
-                            </div>
-                            <div className="flex gap-2">
-                                <Button type="button" variant="outline" onClick={() => router.visit(backToPertanyaanPath)}>
-                                    Kembali
-                                </Button>
-                                <Button type="button" onClick={() => void handleSaveQuestion()} disabled={!activeQuestion || savingQuestion}>
-                                    {savingQuestion ? 'Menyimpan...' : 'Simpan Soal'}
-                                </Button>
-                            </div>
-                        </div>
-
-                        <div className="rounded-xl border border-slate-200 bg-white p-4">
-                            <p className="text-sm text-slate-700">
-                                Tipe soal aktif:{' '}
-                                <span className="font-semibold text-slate-900">{selectedTypeMeta?.label ?? '-'}</span>
-                            </p>
-                            <p className="mt-1 text-xs text-slate-500">
-                                Halaman ini otomatis menyesuaikan komposisi kebutuhan. Soal yang kurang akan dibuat otomatis saat dibuka.
-                            </p>
-                            {saving ? <p className="mt-2 text-xs font-semibold text-blue-700">Menyiapkan nomor soal...</p> : null}
-                        </div>
-
-                        <div className="flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-                            {selectedTypeQuestions.map((question, index) => {
-                                const isActive = question.id === activeQuestionId;
-                                return (
-                                    <button
-                                        key={question.id}
+                                    </nav>
+                                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 md:text-[30px]">Tambah Soal Baru</h1>
+                                    <p className="mt-1 text-sm text-slate-600">{detail.label}</p>
+                                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                                        <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-600">
+                                            Tipe: {selectedTypeMeta?.label ?? '-'}
+                                        </span>
+                                        <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                                            Soal {activeQuestionNumber || '-'} / {selectedTypeQuestions.length}
+                                        </span>
+                                    </div>
+                                </div>
+                                <div className="flex w-full gap-2 sm:w-auto">
+                                    <Button
                                         type="button"
-                                        onClick={() => setActiveQuestionId(question.id)}
-                                        className={`h-10 w-10 rounded-lg text-sm font-bold transition ${
-                                            isActive ? 'bg-blue-900 text-white' : 'border border-transparent text-slate-500 hover:border-slate-200 hover:bg-slate-50'
-                                        }`}
+                                        variant="outline"
+                                        onClick={() => router.visit(backToPertanyaanPath)}
+                                        className="h-10 flex-1 sm:flex-none"
                                     >
-                                        {index + 1}
-                                    </button>
-                                );
-                            })}
+                                        Kembali
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        onClick={() => void handleSaveQuestion()}
+                                        disabled={!activeQuestion || savingQuestion}
+                                        className="h-10 flex-1 sm:flex-none"
+                                    >
+                                        {savingQuestion ? 'Menyimpan...' : 'Simpan Soal'}
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-blue-100 bg-gradient-to-r from-blue-50 via-white to-blue-50 p-4 shadow-sm md:p-5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <p className="text-sm font-medium text-slate-700">
+                                        Tipe soal aktif:{' '}
+                                        <span className="font-semibold text-slate-900">{selectedTypeMeta?.label ?? '-'}</span>
+                                    </p>
+                                    <p className="mt-1 text-xs text-slate-500">
+                                        Komposisi otomatis disesuaikan. Soal yang kurang akan dibuat saat halaman dibuka.
+                                    </p>
+                                </div>
+                                {saving ? (
+                                    <span className="rounded-full border border-blue-200 bg-white px-3 py-1 text-xs font-semibold text-blue-700">
+                                        Menyiapkan nomor soal...
+                                    </span>
+                                ) : null}
+                            </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:p-4">
+                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Navigasi Nomor Soal</p>
+                                <span className="text-xs font-medium text-slate-500">
+                                    {selectedTypeQuestions.length} soal tersedia
+                                </span>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                                {selectedTypeQuestions.map((question, index) => {
+                                    const isActive = question.id === activeQuestionId;
+                                    return (
+                                        <button
+                                            key={question.id}
+                                            type="button"
+                                            onClick={() => setActiveQuestionId(question.id)}
+                                            className={`h-10 min-w-10 rounded-xl px-3 text-sm font-bold transition ${
+                                                isActive
+                                                    ? 'bg-blue-900 text-white shadow-sm'
+                                                    : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:bg-blue-50/60'
+                                            }`}
+                                        >
+                                            {index + 1}
+                                        </button>
+                                    );
+                                })}
+                            </div>
                         </div>
 
                         {selectedTypeQuestions.length === 0 ? (
@@ -455,19 +500,19 @@ export default function MasterDataAngketBankSoalBuilder() {
                                 Menyiapkan nomor soal otomatis. Jika tetap kosong, komposisi untuk tipe ini sudah lengkap.
                             </div>
                         ) : activeQuestion ? (
-                            <div className="grid grid-cols-12 gap-6">
-                                <div className="col-span-12 space-y-6 lg:col-span-8">
-                                    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                                        <div className="border-b border-slate-200 bg-slate-50 px-6 py-3 text-xs font-semibold text-slate-600">
-                                            Pertanyaan
+                            <div className="grid grid-cols-12 gap-5 lg:gap-6">
+                                <div className="col-span-12 space-y-5 lg:col-span-8">
+                                    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                                        <div className="border-b border-slate-200 bg-slate-50 px-5 py-3 text-xs font-semibold text-slate-600 md:px-6">
+                                            Pertanyaan Utama
                                         </div>
-                                        <div className="p-6">
+                                        <div className="p-5 md:p-6">
                                             <Label htmlFor={`label-soal-${activeQuestion.id}`} className="mb-3 block text-base font-semibold text-slate-900">
                                                 Kolom Soal
                                             </Label>
                                             <textarea
                                                 id={`label-soal-${activeQuestion.id}`}
-                                                className="min-h-[180px] w-full rounded-lg border border-slate-200 p-4 text-base text-slate-700 outline-none ring-blue-900/20 focus:ring"
+                                                className="min-h-[220px] w-full rounded-xl border border-slate-200 bg-slate-50/40 p-4 text-base leading-relaxed text-slate-700 outline-none ring-blue-900/20 transition focus:border-blue-300 focus:bg-white focus:ring"
                                                 value={questionDrafts[activeQuestion.id]?.label_pertanyaan ?? ''}
                                                 onChange={(event) => handleQuestionLabelChange(activeQuestion.id, event.target.value)}
                                                 placeholder="Tuliskan pertanyaan di sini..."
@@ -476,7 +521,7 @@ export default function MasterDataAngketBankSoalBuilder() {
                                     </div>
 
                                     {isOptionBasedType(activeQuestion.type) ? (
-                                        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                                        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
                                             <div className="flex flex-wrap items-center justify-between gap-3">
                                                 <h3 className="text-xl font-semibold text-slate-900">Pilihan Jawaban</h3>
                                                 <div className="w-full md:w-56">
@@ -528,9 +573,15 @@ export default function MasterDataAngketBankSoalBuilder() {
                                     ) : null}
                                 </div>
 
-                                <div className="col-span-12 space-y-6 lg:col-span-4">
-                                    <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm lg:sticky lg:top-24">
-                                        <h3 className="border-b border-slate-100 pb-2 text-sm font-bold text-slate-900">Informasi Soal</h3>
+                                <div className="col-span-12 space-y-5 lg:col-span-4">
+                                    <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-24 md:p-6">
+                                        <h3 className="border-b border-slate-100 pb-3 text-sm font-bold text-slate-900">Informasi Soal</h3>
+                                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                                            <p className="text-xs font-semibold text-slate-500">Soal aktif</p>
+                                            <p className="mt-1 text-sm font-bold text-slate-900">
+                                                Nomor {activeQuestionNumber || '-'} dari {selectedTypeQuestions.length}
+                                            </p>
+                                        </div>
                                         <div className="space-y-4">
                                             <div className="space-y-3 border-t border-slate-100 pt-3">
                                                 <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
@@ -554,19 +605,30 @@ export default function MasterDataAngketBankSoalBuilder() {
                                                 </div>
                                             </div>
                                         </div>
-                                        <div className="space-y-2 pt-2">
-                                            <Button type="button" onClick={() => void handleSaveQuestion()} disabled={savingQuestion} className="w-full">
+                                        <div className="space-y-2 pt-1">
+                                            <Button
+                                                type="button"
+                                                onClick={() => void handleSaveQuestion()}
+                                                disabled={savingQuestion}
+                                                className="h-11 w-full"
+                                            >
                                                 {savingQuestion ? 'Menyimpan...' : 'Simpan dan Publikasi'}
                                             </Button>
-                                            <Button type="button" variant="outline" onClick={() => void handleSaveQuestion()} disabled={savingQuestion} className="w-full">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                onClick={() => void handleSaveQuestion()}
+                                                disabled={savingQuestion}
+                                                className="h-11 w-full"
+                                            >
                                                 Simpan sebagai Draft
                                             </Button>
                                         </div>
                                     </div>
 
-                                    <div className="rounded-xl bg-blue-900 p-6 text-blue-50 shadow-md">
+                                    <div className="rounded-2xl bg-gradient-to-br from-blue-900 to-indigo-900 p-5 text-blue-50 shadow-md md:p-6">
                                         <h4 className="mb-3 text-sm font-bold">Tips Pengisian</h4>
-                                        <ul className="space-y-2 text-xs opacity-90">
+                                        <ul className="space-y-2 text-xs leading-relaxed opacity-95">
                                             <li>Gunakan bahasa yang jelas dan tidak ambigu pada pertanyaan.</li>
                                             <li>Pastikan hanya ada satu jawaban yang paling tepat.</li>
                                             <li>Gunakan pengecoh (distractor) yang masuk akal.</li>

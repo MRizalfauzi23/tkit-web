@@ -8,10 +8,8 @@ type Props = {
 const fields: FieldDef[] = [
     { key: 'kode', label: 'Kode', type: 'text', required: true },
     { key: 'nama', label: 'Nama Rombel', type: 'text', required: true },
-    { key: 'kelas_id', label: 'Kelas', type: 'number' },
     { key: 'urutan', label: 'Urutan', type: 'number' },
     { key: 'is_active', label: 'Status Aktif', type: 'boolean' },
-    { key: 'keterangan', label: 'Keterangan', type: 'textarea' },
 ];
 
 export default function MasterDataRombel({ currentTeam }: Props) {

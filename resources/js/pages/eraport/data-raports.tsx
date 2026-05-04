@@ -38,7 +38,7 @@ type MasterItem = {
     nomor_pendaftaran?: string | null;
     nama_lengkap?: string | null;
     indikator?: string | null;
-    semester?: number | null;
+    nilai?: number | null;
     min_nilai?: number | null;
     max_nilai?: number | null;
     urutan?: number | null;
@@ -111,7 +111,6 @@ type RaportForm = {
     pendaftar_id: string;
     tahun_ajaran_id: string;
     kelas_id: string;
-    semester: string;
     catatan_wali_kelas: string;
     catatan_kepala_sekolah: string;
     berat_badan: string;
@@ -126,7 +125,6 @@ type FilterState = {
     search: string;
     tahun_ajaran_id: string;
     kelas_id: string;
-    semester: string;
     status: string;
 };
 
@@ -139,8 +137,7 @@ type ApiEnvelope<T> = {
 
 type SkalaRange = {
     id: number;
-    min: number | null;
-    max: number | null;
+    nilai: number | null;
     urutan: number;
 };
 
@@ -162,7 +159,6 @@ const defaultForm: RaportForm = {
     pendaftar_id: '',
     tahun_ajaran_id: '',
     kelas_id: '',
-    semester: '1',
     catatan_wali_kelas: '',
     catatan_kepala_sekolah: '',
     berat_badan: '',
@@ -177,7 +173,6 @@ const defaultFilters: FilterState = {
     search: '',
     tahun_ajaran_id: '',
     kelas_id: '',
-    semester: '',
     status: '',
 };
 
@@ -277,6 +272,13 @@ function statusLabel(status: RaportItem['status']): string {
     return 'Draft';
 }
 
+function currentMonthValue(): string {
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+
+    return `${now.getFullYear()}-${month}`;
+}
+
 export default function EraportDataRaports({ currentTeam }: Props) {
     const [items, setItems] = useState<RaportItem[]>([]);
     const [pagination, setPagination] = useState<PaginationState>(defaultPagination);
@@ -299,8 +301,9 @@ export default function EraportDataRaports({ currentTeam }: Props) {
     const [tahunAjaranOptions, setTahunAjaranOptions] = useState<LookupOption[]>([]);
     const [kelasOptions, setKelasOptions] = useState<LookupOption[]>([]);
     const [indikatorOptions, setIndikatorOptions] = useState<LookupOption[]>([]);
-    const [indikatorSemesterMap, setIndikatorSemesterMap] = useState<Record<number, number | null>>({});
     const [skalaRanges, setSkalaRanges] = useState<SkalaRange[]>([]);
+    const [syncStartMonth, setSyncStartMonth] = useState<string>(currentMonthValue());
+    const [syncingFromDaily, setSyncingFromDaily] = useState(false);
 
     const isEditing = editingId !== null;
 
@@ -314,7 +317,6 @@ export default function EraportDataRaports({ currentTeam }: Props) {
 
             if (filters.tahun_ajaran_id) params.set('tahun_ajaran_id', filters.tahun_ajaran_id);
             if (filters.kelas_id) params.set('kelas_id', filters.kelas_id);
-            if (filters.semester) params.set('semester', filters.semester);
             if (filters.status) params.set('status', filters.status);
             if (filters.search) params.set('search', filters.search);
 
@@ -333,7 +335,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
         } finally {
             setLoading(false);
         }
-    }, [filters.kelas_id, filters.search, filters.semester, filters.status, filters.tahun_ajaran_id, pagination.perPage]);
+    }, [filters.kelas_id, filters.search, filters.status, filters.tahun_ajaran_id, pagination.perPage]);
 
     const loadLookups = useCallback(async (): Promise<void> => {
         try {
@@ -357,18 +359,11 @@ export default function EraportDataRaports({ currentTeam }: Props) {
             setIndikatorOptions(
                 indikatorRes.data.map((item) => ({ id: item.id, label: toLookupLabel(item) })),
             );
-            setIndikatorSemesterMap(
-                indikatorRes.data.reduce<Record<number, number | null>>((acc, item) => {
-                    acc[item.id] = item.semester ?? null;
-                    return acc;
-                }, {}),
-            );
             setSkalaRanges(
                 skalaRes.data
                     .map((item) => ({
                         id: item.id,
-                        min: item.min_nilai === null || item.min_nilai === undefined ? null : Number(item.min_nilai),
-                        max: item.max_nilai === null || item.max_nilai === undefined ? null : Number(item.max_nilai),
+                        nilai: item.nilai === null || item.nilai === undefined ? null : Number(item.nilai),
                         urutan: item.urutan ?? Number.MAX_SAFE_INTEGER,
                     }))
                     .sort((a, b) => a.urutan - b.urutan),
@@ -402,6 +397,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
 
     function handleCreate(): void {
         resetForm();
+        setSyncStartMonth(currentMonthValue());
         setIsFormDialogOpen(true);
     }
 
@@ -410,7 +406,6 @@ export default function EraportDataRaports({ currentTeam }: Props) {
             pendaftar_id: String(item.pendaftar_id),
             tahun_ajaran_id: String(item.tahun_ajaran_id),
             kelas_id: item.kelas_id ? String(item.kelas_id) : '',
-            semester: String(item.semester),
             catatan_wali_kelas: item.catatan_wali_kelas ?? '',
             catatan_kepala_sekolah: item.catatan_kepala_sekolah ?? '',
             berat_badan: item.berat_badan !== null && item.berat_badan !== undefined ? String(item.berat_badan) : '',
@@ -435,6 +430,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
             const result = await requestApi<RaportItem>(`/api/v1/eraport/raports/${item.id}`);
             setEditingId(result.data.id);
             setForm(mapRaportToForm(result.data));
+            setSyncStartMonth(currentMonthValue());
             setIsFormDialogOpen(true);
         } catch (error) {
             toast.error(error instanceof Error ? error.message : 'Gagal memuat detail raport.');
@@ -448,13 +444,8 @@ export default function EraportDataRaports({ currentTeam }: Props) {
         }));
     }
 
-    function loadIndicatorsBySemester(): void {
-        const selectedSemester = Number(form.semester);
+    function loadIndicators(): void {
         const rows = indikatorOptions
-            .filter((item) => {
-                const semester = indikatorSemesterMap[item.id];
-                return semester === null || semester === selectedSemester;
-            })
             .map((item, index) => ({
                 eraport_indikator_id: String(item.id),
                 eraport_skala_capaian_id: '',
@@ -469,6 +460,41 @@ export default function EraportDataRaports({ currentTeam }: Props) {
         }));
     }
 
+    async function syncDetailsFromDailyAssessments(): Promise<void> {
+        if (!editingId) {
+            toast.error('Simpan raport terlebih dahulu sebelum sinkron nilai harian.');
+
+            return;
+        }
+
+        if (!syncStartMonth) {
+            toast.error('Pilih bulan awal sinkronisasi.');
+
+            return;
+        }
+
+        setSyncingFromDaily(true);
+
+        try {
+            const result = await requestApi<RaportItem>(`/api/v1/eraport/raports/${editingId}/sync-from-daily-assessments`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    start_month: syncStartMonth,
+                    months_count: 3,
+                    overwrite_narasi: false,
+                }),
+            });
+
+            setForm(mapRaportToForm(result.data));
+            const indicatorsSynced = Number(result.meta.indicators_synced ?? 0);
+            toast.success(`Sinkronisasi selesai. ${indicatorsSynced} indikator diperbarui dari nilai harian.`);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Gagal sinkron nilai harian ke raport.');
+        } finally {
+            setSyncingFromDaily(false);
+        }
+    }
+
     function resolveSkalaIdFromNilai(nilaiRaw: string): string {
         const nilai = toNullableInteger(nilaiRaw);
         if (nilai === null) {
@@ -476,9 +502,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
         }
 
         const matchedRange = skalaRanges.find((range) => {
-            const minValid = range.min === null || nilai >= range.min;
-            const maxValid = range.max === null || nilai <= range.max;
-            return minValid && maxValid;
+            return range.nilai === nilai;
         });
 
         return matchedRange ? String(matchedRange.id) : '';
@@ -493,7 +517,6 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                 pendaftar_id: Number(form.pendaftar_id),
                 tahun_ajaran_id: Number(form.tahun_ajaran_id),
                 kelas_id: form.kelas_id ? Number(form.kelas_id) : null,
-                semester: Number(form.semester),
                 catatan_wali_kelas: form.catatan_wali_kelas.trim() || null,
                 catatan_kepala_sekolah: form.catatan_kepala_sekolah.trim() || null,
                 berat_badan: toNullableDecimal(form.berat_badan),
@@ -581,13 +604,13 @@ export default function EraportDataRaports({ currentTeam }: Props) {
 
     return (
         <>
-            <Head title="E-Raport - Raport Semester" />
+            <Head title="E-Raport - Raport" />
 
             <div className="flex flex-1 flex-col gap-5 px-4 py-5 md:px-6">
                 <section className="admin-card p-6">
                     <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                         <div>
-                            <h1 className="text-2xl font-semibold text-slate-900">Raport Semester</h1>
+                            <h1 className="text-2xl font-semibold text-slate-900">Raport</h1>
                             <p className="mt-2 text-sm text-slate-600">
                                 Kelola draft, detail indikator, validasi, dan publish e-raport TK/PAUD.
                             </p>
@@ -608,7 +631,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                         />
                     </div>
 
-                    <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-4">
+                    <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
                         <Select
                             value={filters.tahun_ajaran_id || '__empty__'}
                             onValueChange={(value) =>
@@ -650,25 +673,6 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                                         {item.label}
                                     </SelectItem>
                                 ))}
-                            </SelectContent>
-                        </Select>
-
-                        <Select
-                            value={filters.semester || '__empty__'}
-                            onValueChange={(value) =>
-                                setFilters((prev) => ({
-                                    ...prev,
-                                    semester: value === '__empty__' ? '' : value,
-                                }))
-                            }
-                        >
-                            <SelectTrigger className="h-11 w-full text-base">
-                                <SelectValue placeholder="Filter Semester" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="__empty__">Semua Semester</SelectItem>
-                                <SelectItem value="1">Semester 1</SelectItem>
-                                <SelectItem value="2">Semester 2</SelectItem>
                             </SelectContent>
                         </Select>
 
@@ -744,7 +748,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                                             <td className="px-3 py-3 text-slate-700">
                                                 <p>{item.tahun_ajaran?.nama ?? '-'}</p>
                                                 <p className="text-xs text-slate-500">
-                                                    Semester {item.semester} - {item.kelas?.nama ?? 'Tanpa kelas'}
+                                                    {item.kelas?.nama ?? 'Tanpa kelas'}
                                                 </p>
                                             </td>
                                             <td className="px-3 py-3">
@@ -875,7 +879,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
             >
                 <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
                     <DialogHeader>
-                        <DialogTitle>{isEditing ? 'Ubah Raport Semester' : 'Tambah Raport Semester'}</DialogTitle>
+                        <DialogTitle>{isEditing ? 'Ubah Raport' : 'Tambah Raport'}</DialogTitle>
                         <DialogDescription>
                             Isi data utama, lalu lengkapi detail indikator, skala capaian, dan narasi.
                         </DialogDescription>
@@ -937,21 +941,6 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                                                 {item.label}
                                             </SelectItem>
                                         ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="space-y-2">
-                                <Label>Semester</Label>
-                                <Select
-                                    value={form.semester}
-                                    onValueChange={(value) => setForm((prev) => ({ ...prev, semester: value }))}
-                                >
-                                    <SelectTrigger className="h-11 w-full text-base">
-                                        <SelectValue placeholder="Pilih semester" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="1">Semester 1</SelectItem>
-                                        <SelectItem value="2">Semester 2</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -1056,8 +1045,27 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
                                 <h3 className="text-sm font-semibold text-slate-800">Detail Indikator Raport</h3>
                                 <div className="flex gap-2">
-                                    <Button type="button" variant="outline" size="sm" onClick={loadIndicatorsBySemester}>
-                                        Muat Indikator Semester
+                                    {isEditing && (
+                                        <>
+                                            <Input
+                                                type="month"
+                                                value={syncStartMonth}
+                                                onChange={(event) => setSyncStartMonth(event.target.value)}
+                                                className="h-9 w-44"
+                                            />
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                disabled={syncingFromDaily || submitting}
+                                                onClick={() => void syncDetailsFromDailyAssessments()}
+                                            >
+                                                Tarik Nilai 3 Bulan
+                                            </Button>
+                                        </>
+                                    )}
+                                    <Button type="button" variant="outline" size="sm" onClick={loadIndicators}>
+                                        Muat Indikator
                                     </Button>
                                     <Button type="button" size="sm" onClick={addDetailRow}>
                                         <Plus className="mr-1 h-3.5 w-3.5" />
@@ -1136,7 +1144,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                                                                     ),
                                                                 }));
                                                             }}
-                                                            placeholder="0-100"
+                                                            placeholder="1-4"
                                                             inputMode="numeric"
                                                             className="h-11 text-base"
                                                         />
@@ -1213,7 +1221,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
             >
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
-                        <DialogTitle>Hapus Raport Semester</DialogTitle>
+                        <DialogTitle>Hapus Raport</DialogTitle>
                         <DialogDescription>
                             Data raport ini akan dihapus permanen. Lanjutkan?
                         </DialogDescription>
@@ -1281,7 +1289,7 @@ EraportDataRaports.layout = (props: Props) => ({
             href: props.currentTeam ? `/${props.currentTeam.slug}/eraport/aspeks` : '/eraport/aspeks',
         },
         {
-            title: 'Raport Semester',
+            title: 'Raport',
             href: props.currentTeam ? `/${props.currentTeam.slug}/eraport/raports` : '/eraport/raports',
         },
     ],

@@ -5,8 +5,10 @@ namespace App\Services\Master;
 use App\Models\GelombangPpdb;
 use App\Models\JenisPendaftaran;
 use App\Models\Pendaftar;
+use App\Models\Rombel;
 use App\Models\User;
 use App\Services\Notification\FcmNotificationDispatcher;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -29,6 +31,7 @@ class PendaftarService
                 'tahunAjaran',
                 'gelombangPpdb',
                 'kelas',
+                'rombel',
                 'jenisPendaftaran',
                 'user',
             ]);
@@ -55,6 +58,7 @@ class PendaftarService
 
         $paginator->getCollection()->transform(function (Pendaftar $pendaftar): Pendaftar {
             $pendaftar->setAttribute('username', $pendaftar->user?->username);
+            $pendaftar->setAttribute('usia', $this->buildUsiaLabel($pendaftar));
 
             return $pendaftar;
         });
@@ -69,6 +73,18 @@ class PendaftarService
     {
         return DB::transaction(function () use ($payload): Pendaftar {
             $gelombang = GelombangPpdb::query()->findOrFail($payload['gelombang_ppdb_id']);
+
+            if (isset($payload['rombel_id'])) {
+                $rombel = Rombel::query()->find($payload['rombel_id']);
+                if ($rombel === null) {
+                    throw ValidationException::withMessages([
+                        'rombel_id' => ['Rombel tidak ditemukan.'],
+                    ]);
+                }
+
+                $payload['kelas_id'] = $rombel->kelas_id;
+            }
+
             $jenisPendaftaran = JenisPendaftaran::query()
                 ->whereKey($payload['jenis_pendaftaran_id'])
                 ->where('is_active', true)
@@ -114,7 +130,7 @@ class PendaftarService
                 'is_sdm_almultazam' => (bool) ($payload['is_sdm_almultazam'] ?? false),
             ]);
 
-            return $pendaftar->load(['tahunAjaran', 'gelombangPpdb', 'kelas', 'jenisPendaftaran', 'user']);
+            return $pendaftar->load(['tahunAjaran', 'gelombangPpdb', 'kelas', 'rombel', 'jenisPendaftaran', 'user']);
         });
     }
 
@@ -132,6 +148,17 @@ class PendaftarService
                 ->whereKey($jenisPendaftaranId)
                 ->where('is_active', true)
                 ->firstOrFail();
+
+            if (isset($payload['rombel_id'])) {
+                $rombel = Rombel::query()->find($payload['rombel_id']);
+                if ($rombel === null) {
+                    throw ValidationException::withMessages([
+                        'rombel_id' => ['Rombel tidak ditemukan.'],
+                    ]);
+                }
+
+                $payload['kelas_id'] = $rombel->kelas_id;
+            }
 
             $kelasId = $payload['kelas_id'] ?? $pendaftar->kelas_id;
 
@@ -160,7 +187,7 @@ class PendaftarService
                 $pendaftar->user->update(['name' => $payload['nama_lengkap']]);
             }
 
-            return $pendaftar->refresh()->load(['tahunAjaran', 'gelombangPpdb', 'kelas', 'jenisPendaftaran', 'user']);
+            return $pendaftar->refresh()->load(['tahunAjaran', 'gelombangPpdb', 'kelas', 'rombel', 'jenisPendaftaran', 'user']);
         });
     }
 
@@ -317,5 +344,25 @@ class PendaftarService
             ->map(fn ($id) => (int) $id)
             ->values()
             ->all();
+    }
+
+    private function buildUsiaLabel(Pendaftar $pendaftar): string
+    {
+        $tanggalLahir = $pendaftar->tanggal_lahir;
+
+        if ($tanggalLahir === null) {
+            return '-';
+        }
+
+        $lahir = CarbonImmutable::parse((string) $tanggalLahir)->startOfDay();
+        $today = CarbonImmutable::today();
+
+        if ($lahir->greaterThan($today)) {
+            return '-';
+        }
+
+        $diff = $lahir->diff($today);
+
+        return sprintf('%d th %d bln', $diff->y, $diff->m);
     }
 }

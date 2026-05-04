@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToCurrentTeam;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class WebsiteRegistrationInfo extends Model
 {
-    use HasFactory;
+    use BelongsToCurrentTeam, HasFactory;
 
     protected $fillable = [
         'title',
@@ -25,4 +26,6 @@ class WebsiteRegistrationInfo extends Model
         'is_active' => 'boolean',
     ];
 }
+
+
 

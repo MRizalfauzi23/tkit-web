@@ -51,7 +51,19 @@ import type { NavItem } from '@/types';
 export function AppSidebar() {
     const page = usePage<{
         name: string;
+        auth?: {
+            user?: {
+                id?: number;
+                username?: string | null;
+                role?: string | null;
+            } | null;
+        };
         currentTeam?: { slug: string } | null;
+        navigation?: {
+            teamSlug?: string | null;
+            role?: string | null;
+            visibleMenuKeys?: string[];
+        } | null;
         schoolProfile?: {
             app_name?: string | null;
             school_logo_url?: string | null;
@@ -63,215 +75,305 @@ export function AppSidebar() {
     const toTeamPath = (path: string): string => `${teamPrefix}${path}`;
     const appName = page.props.schoolProfile?.app_name?.trim() || page.props.name || 'Aplikasi';
     const schoolLogoUrl = page.props.schoolProfile?.school_logo_url || '/images/sdit.png';
+    const user = page.props.auth?.user ?? null;
+    const isSuperAdmin =
+        user?.role === 'superadmin' ||
+        (user?.id === 1 && (user?.username ?? '').toLowerCase() === 'admin');
+    const hasNavigationConfig = Array.isArray(page.props.navigation?.visibleMenuKeys);
+    const visibleMenuKeys = new Set(page.props.navigation?.visibleMenuKeys ?? []);
+    const canSee = (key: string): boolean =>
+        !hasNavigationConfig || visibleMenuKeys.has('*') || visibleMenuKeys.has(key);
+    const notNull = <T,>(value: T | null): value is T => value !== null;
 
     const adminItems: NavItem[] = [
-        {
-            title: 'Dashboard',
-            href: dashboardUrl,
-            icon: LayoutGrid,
-        },
-    ];
+        canSee('dashboard')
+            ? {
+                  title: 'Dashboard',
+                  href: dashboardUrl,
+                  icon: LayoutGrid,
+              }
+            : null,
+    ].filter(notNull);
 
     const masterPpdbItems: NavItem[] = [
-        {
-            title: 'Tahun Ajaran',
-            href: toTeamPath('/master/tahun-ajaran'),
-            icon: CalendarDays,
-        },
-        {
-            title: 'Kelas',
-            href: toTeamPath('/master/kelas'),
-            icon: RectangleEllipsis,
-        },
-        {
-            title: 'Rombel',
-            href: toTeamPath('/master/rombel'),
-            icon: Users,
-        },
-        {
-            title: 'Jenis Pembayaran',
-            href: toTeamPath('/master/jenis-pembayaran'),
-            icon: WalletCards,
-        },
-        {
-            title: 'Jenis Pendaftaran',
-            href: toTeamPath('/master/jenis-pendaftaran'),
-            icon: ClipboardList,
-        },
-        {
-            title: 'Gelombang PPDB',
-            href: toTeamPath('/master/gelombang-ppdb'),
-            icon: Waypoints,
-        },
-        {
-            title: 'Tahap',
-            href: toTeamPath('/master/tahap'),
-            icon: Layers3,
-        },
-        {
-            title: 'Surat',
-            href: toTeamPath('/master/surat'),
-            icon: ScrollText,
-        },
-        {
-            title: 'Biaya',
-            href: toTeamPath('/master/biaya'),
-            icon: HandCoins,
-        },
-    ];
+        canSee('master.ppdb.tahun_ajaran')
+            ? {
+                  title: 'Tahun Ajaran',
+                  href: toTeamPath('/master/tahun-ajaran'),
+                  icon: CalendarDays,
+              }
+            : null,
+        canSee('master.ppdb.kelas')
+            ? {
+                  title: 'Kelas',
+                  href: toTeamPath('/master/kelas'),
+                  icon: RectangleEllipsis,
+              }
+            : null,
+        canSee('master.ppdb.rombel')
+            ? {
+                  title: 'Rombel',
+                  href: toTeamPath('/master/rombel'),
+                  icon: Users,
+              }
+            : null,
+        canSee('master.ppdb.jenis_pembayaran')
+            ? {
+                  title: 'Jenis Pembayaran',
+                  href: toTeamPath('/master/jenis-pembayaran'),
+                  icon: WalletCards,
+              }
+            : null,
+        canSee('master.ppdb.jenis_pendaftaran')
+            ? {
+                  title: 'Jenis Pendaftaran',
+                  href: toTeamPath('/master/jenis-pendaftaran'),
+                  icon: ClipboardList,
+              }
+            : null,
+        canSee('master.ppdb.gelombang_ppdb')
+            ? {
+                  title: 'Gelombang PPDB',
+                  href: toTeamPath('/master/gelombang-ppdb'),
+                  icon: Waypoints,
+              }
+            : null,
+        canSee('master.ppdb.tahap')
+            ? {
+                  title: 'Tahap',
+                  href: toTeamPath('/master/tahap'),
+                  icon: Layers3,
+              }
+            : null,
+        canSee('master.ppdb.surat')
+            ? {
+                  title: 'Surat',
+                  href: toTeamPath('/master/surat'),
+                  icon: ScrollText,
+              }
+            : null,
+        canSee('master.ppdb.biaya')
+            ? {
+                  title: 'Biaya',
+                  href: toTeamPath('/master/biaya'),
+                  icon: HandCoins,
+              }
+            : null,
+    ].filter(notNull);
 
     const masterAngketItems: NavItem[] = [
-        {
-            title: 'Form Angket',
-            href: toTeamPath('/master/angket/forms'),
-            icon: BookOpenText,
-        },
-        {
-            title: 'Section Angket',
-            href: toTeamPath('/master/angket/sections'),
-            icon: NotebookTabs,
-        },
-        {
-            title: 'Pertanyaan Angket',
-            href: toTeamPath('/master/angket/pertanyaans'),
-            icon: FileText,
-        },
-    ];
+        canSee('master.angket.forms')
+            ? {
+                  title: 'Form Angket',
+                  href: toTeamPath('/master/angket/forms'),
+                  icon: BookOpenText,
+              }
+            : null,
+        canSee('master.angket.sections')
+            ? {
+                  title: 'Section Angket',
+                  href: toTeamPath('/master/angket/sections'),
+                  icon: NotebookTabs,
+              }
+            : null,
+        canSee('master.angket.pertanyaans')
+            ? {
+                  title: 'Pertanyaan Angket',
+                  href: toTeamPath('/master/angket/pertanyaans'),
+                  icon: FileText,
+              }
+            : null,
+    ].filter(notNull);
 
     const accessItems: NavItem[] = [
-        {
-            title: 'Users',
-            href: toTeamPath('/master/users'),
-            icon: Users,
-        },
-        {
-            title: 'Roles',
-            href: toTeamPath('/master/roles'),
-            icon: ShieldEllipsis,
-        },
-        {
-            title: 'Permissions',
-            href: toTeamPath('/master/permissions'),
-            icon: KeyRound,
-        },
-    ];
+        canSee('access.users')
+            ? {
+                  title: 'Users',
+                  href: toTeamPath('/master/users'),
+                  icon: Users,
+              }
+            : null,
+        canSee('access.roles')
+            ? {
+                  title: 'Roles',
+                  href: toTeamPath('/master/roles'),
+                  icon: ShieldEllipsis,
+              }
+            : null,
+        canSee('access.permissions')
+            ? {
+                  title: 'Permissions',
+                  href: toTeamPath('/master/permissions'),
+                  icon: KeyRound,
+              }
+            : null,
+    ].filter(notNull);
 
     const prsItems: NavItem[] = [
-        {
-            title: 'Data PRS',
-            href: toTeamPath('/prs/data-prs'),
-            icon: ClipboardList,
-        },
-    ];
+        canSee('prs.data_prs')
+            ? {
+                  title: 'Data PRS',
+                  href: toTeamPath('/prs/data-prs'),
+                  icon: ClipboardList,
+              }
+            : null,
+    ].filter(notNull);
 
     const prsAngketItems: NavItem[] = [
-        {
-            title: 'Sudah Lengkap',
-            href: toTeamPath('/prs/data-angket?status=sudah_lengkap'),
-        },
-        {
-            title: 'Belum Lengkap',
-            href: toTeamPath('/prs/data-angket?status=belum_lengkap'),
-        },
-        {
-            title: 'Sedang Mengisi',
-            href: toTeamPath('/prs/data-angket?status=sedang_diisi'),
-        },
-    ];
+        canSee('prs.angket.sudah_lengkap')
+            ? {
+                  title: 'Sudah Lengkap',
+                  href: toTeamPath('/prs/data-angket?status=sudah_lengkap'),
+              }
+            : null,
+        canSee('prs.angket.belum_lengkap')
+            ? {
+                  title: 'Belum Lengkap',
+                  href: toTeamPath('/prs/data-angket?status=belum_lengkap'),
+              }
+            : null,
+        canSee('prs.angket.sedang_diisi')
+            ? {
+                  title: 'Sedang Mengisi',
+                  href: toTeamPath('/prs/data-angket?status=sedang_diisi'),
+              }
+            : null,
+    ].filter(notNull);
 
     const eraportItems: NavItem[] = [
-        {
-            title: 'Aspek',
-            href: toTeamPath('/eraport/aspeks'),
-            icon: NotebookTabs,
-        },
-        {
-            title: 'Indikator',
-            href: toTeamPath('/eraport/indikators'),
-            icon: FileText,
-        },
-        {
-            title: 'Skala Capaian',
-            href: toTeamPath('/eraport/skala-capaians'),
-            icon: CircleUserRound,
-        },
-        {
-            title: 'Observasi',
-            href: toTeamPath('/eraport/observasis'),
-            icon: BookOpenText,
-        },
-        {
-            title: 'Raport Semester',
-            href: toTeamPath('/eraport/raports'),
-            icon: FileSpreadsheet,
-        },
-    ];
+        canSee('master.eraport.aspeks')
+            ? {
+                  title: 'Aspek',
+                  href: toTeamPath('/eraport/aspeks'),
+                  icon: NotebookTabs,
+              }
+            : null,
+        canSee('master.eraport.indikators')
+            ? {
+                  title: 'Indikator',
+                  href: toTeamPath('/eraport/indikators'),
+                  icon: FileText,
+              }
+            : null,
+        canSee('master.eraport.skala_capaians')
+            ? {
+                  title: 'Skala Capaian',
+                  href: toTeamPath('/eraport/skala-capaians'),
+                  icon: CircleUserRound,
+              }
+            : null,
+        canSee('master.eraport.observasis')
+            ? {
+                  title: 'Observasi',
+                  href: toTeamPath('/eraport/observasis'),
+                  icon: BookOpenText,
+              }
+            : null,
+        canSee('master.eraport.observasis')
+            ? {
+                  title: 'Penilaian Harian',
+                  href: toTeamPath('/eraport/daily-assessments'),
+                  icon: CalendarDays,
+              }
+            : null,
+        canSee('master.eraport.raports')
+            ? {
+                  title: 'Raport',
+                  href: toTeamPath('/eraport/raports'),
+                  icon: FileSpreadsheet,
+              }
+            : null,
+    ].filter(notNull);
 
     const settingsItems: NavItem[] = [
-        {
-            title: 'Data Sekolah',
-            href: toTeamPath('/master/data-sekolah'),
-            icon: School,
-        },
-        {
-            title: 'Setting E-Raport',
-            href: toTeamPath('/master/setting-eraport'),
-            icon: ScrollText,
-        },
-        {
-            title: 'Setting Midtrans',
-            href: toTeamPath('/master/setting-midtrans'),
-            icon: WalletCards,
-        },
-        {
-            title: 'Setting FCM',
-            href: toTeamPath('/master/setting-fcm'),
-            icon: BellRing,
-        },
-        {
-            title: 'Profil Admin',
-            href: editProfile(),
-            icon: CircleUserRound,
-        },
-        {
-            title: 'Keamanan',
-            href: editSecurity(),
-            icon: LockKeyhole,
-        },
-        {
-            title: 'Tim & Akses',
-            href: teamsIndex(),
-            icon: Users,
-        },
-    ];
+        canSee('settings.data_sekolah')
+            ? {
+                  title: 'Data Sekolah',
+                  href: toTeamPath('/master/data-sekolah'),
+                  icon: School,
+              }
+            : null,
+        canSee('settings.eraport')
+            ? {
+                  title: 'Setting E-Raport',
+                  href: toTeamPath('/master/setting-eraport'),
+                  icon: ScrollText,
+              }
+            : null,
+        canSee('settings.midtrans')
+            ? {
+                  title: 'Setting Midtrans',
+                  href: toTeamPath('/master/setting-midtrans'),
+                  icon: WalletCards,
+              }
+            : null,
+        canSee('settings.fcm')
+            ? {
+                  title: 'Setting FCM',
+                  href: toTeamPath('/master/setting-fcm'),
+                  icon: BellRing,
+              }
+            : null,
+        canSee('settings.profile')
+            ? {
+                  title: 'Profil Admin',
+                  href: editProfile(),
+                  icon: CircleUserRound,
+              }
+            : null,
+        canSee('settings.security')
+            ? {
+                  title: 'Keamanan',
+                  href: editSecurity(),
+                  icon: LockKeyhole,
+              }
+            : null,
+        isSuperAdmin && canSee('settings.teams')
+            ? {
+                  title: 'Tim & Akses',
+                  href: teamsIndex(),
+                  icon: Users,
+              }
+            : null,
+    ].filter(notNull);
 
     const websiteItems: NavItem[] = [
-        {
-            title: 'Setting Website',
-            href: toTeamPath('/master/website/setting'),
-            icon: MonitorCog,
-        },
-        {
-            title: 'Informasi Pendaftaran',
-            href: toTeamPath('/master/website/informasi-pendaftaran'),
-            icon: ClipboardList,
-        },
-        {
-            title: 'Testimoni',
-            href: toTeamPath('/master/website/testimoni'),
-            icon: BookOpenText,
-        },
-        {
-            title: 'Sarana Prasarana',
-            href: toTeamPath('/master/website/sarana-prasarana'),
-            icon: Image,
-        },
-        {
-            title: 'Galeri Sekolah',
-            href: toTeamPath('/master/website/galeri-sekolah'),
-            icon: Images,
-        },
-    ];
+        canSee('master.website.setting')
+            ? {
+                  title: 'Setting Website',
+                  href: toTeamPath('/master/website/setting'),
+                  icon: MonitorCog,
+              }
+            : null,
+        canSee('master.website.informasi_pendaftaran')
+            ? {
+                  title: 'Informasi Pendaftaran',
+                  href: toTeamPath('/master/website/informasi-pendaftaran'),
+                  icon: ClipboardList,
+              }
+            : null,
+        canSee('master.website.testimoni')
+            ? {
+                  title: 'Testimoni',
+                  href: toTeamPath('/master/website/testimoni'),
+                  icon: BookOpenText,
+              }
+            : null,
+        canSee('master.website.sarana_prasarana')
+            ? {
+                  title: 'Sarana Prasarana',
+                  href: toTeamPath('/master/website/sarana-prasarana'),
+                  icon: Image,
+              }
+            : null,
+        canSee('master.website.galeri_sekolah')
+            ? {
+                  title: 'Galeri Sekolah',
+                  href: toTeamPath('/master/website/galeri-sekolah'),
+                  icon: Images,
+              }
+            : null,
+    ].filter(notNull);
 
     const masterDataDropdowns: Array<{
         key: 'ppdb' | 'angket' | 'eraport' | 'website';
@@ -304,6 +406,8 @@ export function AppSidebar() {
             items: websiteItems,
         },
     ];
+
+    const visibleMasterDataDropdowns = masterDataDropdowns.filter((group) => group.items.length > 0);
 
     const [masterDataOpenState, setMasterDataOpenState] = useState<
         Record<'ppdb' | 'angket' | 'eraport' | 'website', boolean>
@@ -369,43 +473,48 @@ export function AppSidebar() {
                         </SidebarMenuButton>
                     </SidebarMenuItem>
                 </SidebarMenu>
-                <SidebarMenu className="mt-3">
-                    <SidebarMenuItem>
-                        <TeamSwitcher />
-                    </SidebarMenuItem>
-                </SidebarMenu>
+                {isSuperAdmin ? (
+                    <SidebarMenu className="mt-3">
+                        <SidebarMenuItem>
+                            <TeamSwitcher />
+                        </SidebarMenuItem>
+                    </SidebarMenu>
+                ) : null}
             </SidebarHeader>
 
             <SidebarContent>
-                <SidebarGroup className="px-3">
-                    <SidebarGroupLabel className={groupLabelClass}>
-                        Menu Admin
-                    </SidebarGroupLabel>
-                    <SidebarMenu className="mt-1">
-                        {adminItems.map((item) => (
-                            <SidebarMenuItem key={item.title}>
-                                <SidebarMenuButton
-                                    asChild
-                                    isActive={isCurrentUrl(item.href)}
-                                    tooltip={{ children: item.title }}
-                                    className={menuButtonClass}
-                                >
-                                    <Link href={item.href} prefetch>
-                                        {item.icon && <item.icon className="h-4 w-4" />}
-                                        <span>{item.title}</span>
-                                    </Link>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                        ))}
-                    </SidebarMenu>
-                </SidebarGroup>
+                {adminItems.length > 0 && (
+                    <SidebarGroup className="px-3">
+                        <SidebarGroupLabel className={groupLabelClass}>
+                            Menu Admin
+                        </SidebarGroupLabel>
+                        <SidebarMenu className="mt-1">
+                            {adminItems.map((item) => (
+                                <SidebarMenuItem key={item.title}>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentUrl(item.href)}
+                                        tooltip={{ children: item.title }}
+                                        className={menuButtonClass}
+                                    >
+                                        <Link href={item.href} prefetch>
+                                            {item.icon && <item.icon className="h-4 w-4" />}
+                                            <span>{item.title}</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            ))}
+                        </SidebarMenu>
+                    </SidebarGroup>
+                )}
 
-                <SidebarGroup className="px-3">
-                    <SidebarGroupLabel className={groupLabelClass}>
-                        Master Data
-                    </SidebarGroupLabel>
-                    <SidebarMenu className="mt-1">
-                        {masterDataDropdowns.map((group) => {
+                {visibleMasterDataDropdowns.length > 0 && (
+                    <SidebarGroup className="px-3">
+                        <SidebarGroupLabel className={groupLabelClass}>
+                            Master Data
+                        </SidebarGroupLabel>
+                        <SidebarMenu className="mt-1">
+                            {visibleMasterDataDropdowns.map((group) => {
                             const hasActiveItem = group.items.some((item) => isCurrentUrl(item.href));
                             const isOpen = masterDataOpenState[group.key] || hasActiveItem;
 
@@ -453,97 +562,106 @@ export function AppSidebar() {
                                     )}
                                 </SidebarMenuItem>
                             );
-                        })}
-                    </SidebarMenu>
-                </SidebarGroup>
+                            })}
+                        </SidebarMenu>
+                    </SidebarGroup>
+                )}
 
-                <SidebarGroup className="px-3">
-                    <SidebarGroupLabel className={groupLabelClass}>
-                        Manajemen PRS
-                    </SidebarGroupLabel>
-                    <SidebarMenu className="mt-1">
-                        {prsItems.map((item) => (
-                            <SidebarMenuItem key={item.title}>
-                                <SidebarMenuButton
-                                    asChild
-                                    isActive={isCurrentUrl(item.href)}
-                                    tooltip={{ children: item.title }}
-                                    className={menuButtonClass}
-                                >
-                                    <Link href={item.href} prefetch>
-                                        {item.icon && <item.icon className="h-4 w-4" />}
-                                        <span>{item.title}</span>
-                                    </Link>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                        ))}
+                {(prsItems.length > 0 || prsAngketItems.length > 0) && (
+                    <SidebarGroup className="px-3">
+                        <SidebarGroupLabel className={groupLabelClass}>
+                            Manajemen PRS
+                        </SidebarGroupLabel>
+                        <SidebarMenu className="mt-1">
+                            {prsItems.map((item) => (
+                                <SidebarMenuItem key={item.title}>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentUrl(item.href)}
+                                        tooltip={{ children: item.title }}
+                                        className={menuButtonClass}
+                                    >
+                                        <Link href={item.href} prefetch>
+                                            {item.icon && <item.icon className="h-4 w-4" />}
+                                            <span>{item.title}</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            ))}
 
-                        <div className="px-2 pt-2 text-[11px] font-semibold tracking-wide text-white/65">
-                            Data Angket
-                        </div>
-                        {prsAngketItems.map((item) => (
-                            <SidebarMenuItem key={item.title}>
-                                <SidebarMenuButton
-                                    asChild
-                                    isActive={isCurrentUrl(item.href)}
-                                    tooltip={{ children: item.title }}
-                                    className={menuButtonClass}
-                                >
-                                    <Link href={item.href} prefetch>
-                                        <BookOpenText className="h-4 w-4" />
-                                        <span>{item.title}</span>
-                                    </Link>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                        ))}
-                    </SidebarMenu>
-                </SidebarGroup>
+                            {prsAngketItems.length > 0 && (
+                                <div className="px-2 pt-2 text-[11px] font-semibold tracking-wide text-white/65">
+                                    Data Angket
+                                </div>
+                            )}
+                            {prsAngketItems.map((item) => (
+                                <SidebarMenuItem key={item.title}>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentUrl(item.href)}
+                                        tooltip={{ children: item.title }}
+                                        className={menuButtonClass}
+                                    >
+                                        <Link href={item.href} prefetch>
+                                            <BookOpenText className="h-4 w-4" />
+                                            <span>{item.title}</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            ))}
+                        </SidebarMenu>
+                    </SidebarGroup>
+                )}
 
-                <SidebarGroup className="px-3">
-                    <SidebarGroupLabel className={groupLabelClass}>
-                        Akses Admin
-                    </SidebarGroupLabel>
-                    <SidebarMenu className="mt-1">
-                        {accessItems.map((item) => (
-                            <SidebarMenuItem key={item.title}>
-                                <SidebarMenuButton
-                                    asChild
-                                    isActive={isCurrentUrl(item.href)}
-                                    tooltip={{ children: item.title }}
-                                    className={menuButtonClass}
-                                >
-                                    <Link href={item.href} prefetch>
-                                        {item.icon && <item.icon className="h-4 w-4" />}
-                                        <span>{item.title}</span>
-                                    </Link>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                        ))}
-                    </SidebarMenu>
-                </SidebarGroup>
+                {accessItems.length > 0 && (
+                    <SidebarGroup className="px-3">
+                        <SidebarGroupLabel className={groupLabelClass}>
+                            Akses Admin
+                        </SidebarGroupLabel>
+                        <SidebarMenu className="mt-1">
+                            {accessItems.map((item) => (
+                                <SidebarMenuItem key={item.title}>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentUrl(item.href)}
+                                        tooltip={{ children: item.title }}
+                                        className={menuButtonClass}
+                                    >
+                                        <Link href={item.href} prefetch>
+                                            {item.icon && <item.icon className="h-4 w-4" />}
+                                            <span>{item.title}</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            ))}
+                        </SidebarMenu>
+                    </SidebarGroup>
+                )}
 
-                <SidebarGroup className="px-3">
-                    <SidebarGroupLabel className={groupLabelClass}>
-                        Pengaturan
-                    </SidebarGroupLabel>
-                    <SidebarMenu className="mt-1">
-                        {settingsItems.map((item) => (
-                            <SidebarMenuItem key={item.title}>
-                                <SidebarMenuButton
-                                    asChild
-                                    isActive={isCurrentUrl(item.href)}
-                                    tooltip={{ children: item.title }}
-                                    className={menuButtonClass}
-                                >
-                                    <Link href={item.href} prefetch>
-                                        {item.icon && <item.icon className="h-4 w-4" />}
-                                        <span>{item.title}</span>
-                                    </Link>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                        ))}
-                    </SidebarMenu>
-                </SidebarGroup>
+                {settingsItems.length > 0 && (
+                    <SidebarGroup className="px-3">
+                        <SidebarGroupLabel className={groupLabelClass}>
+                            Pengaturan
+                        </SidebarGroupLabel>
+                        <SidebarMenu className="mt-1">
+                            {settingsItems.map((item) => (
+                                <SidebarMenuItem key={item.title}>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentUrl(item.href)}
+                                        tooltip={{ children: item.title }}
+                                        className={menuButtonClass}
+                                    >
+                                        <Link href={item.href} prefetch>
+                                            {item.icon && <item.icon className="h-4 w-4" />}
+                                            <span>{item.title}</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            ))}
+                        </SidebarMenu>
+                    </SidebarGroup>
+                )}
             </SidebarContent>
 
             <SidebarFooter className="border-t border-white/16 p-0">

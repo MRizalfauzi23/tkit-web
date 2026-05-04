@@ -25,7 +25,7 @@ class SyncEraportRaportDetailRequest extends FormRequest
             'details' => ['required', 'array', 'min:1'],
             'details.*.eraport_indikator_id' => ['required', 'integer', 'exists:eraport_indikators,id'],
             'details.*.eraport_skala_capaian_id' => ['nullable', 'integer', 'exists:eraport_skala_capaians,id'],
-            'details.*.nilai' => ['nullable', 'integer', 'between:0,100'],
+            'details.*.nilai' => ['nullable', 'integer', 'between:1,4'],
             'details.*.narasi' => ['nullable', 'string'],
             'details.*.urutan' => ['sometimes', 'integer', 'min:1'],
         ];

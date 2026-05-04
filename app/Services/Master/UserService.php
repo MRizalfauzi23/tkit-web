@@ -2,36 +2,138 @@
 
 namespace App\Services\Master;
 
+use App\Enums\TeamRole;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
 class UserService
 {
-    public function paginate(int $perPage = 10): LengthAwarePaginator
+    public function paginate(int $perPage = 10, ?User $actor = null): LengthAwarePaginator
     {
-        return User::query()
-            ->orderByDesc('id')
-            ->paginate($perPage);
+        $query = User::query()
+            ->with('teams:id,name,slug')
+            ->orderByDesc('id');
+
+        $currentTeamId = (int) ($actor?->current_team_id ?? 0);
+
+        if ($currentTeamId > 0) {
+            $query->whereHas('teams', fn ($teamQuery) => $teamQuery->where('teams.id', $currentTeamId));
+        }
+
+        return $query->paginate($perPage);
     }
 
-    public function create(array $payload): User
+    public function create(array $payload, ?User $actor = null): User
     {
-        return User::create($payload);
+        $teamIds = $this->resolveTeamIdsForCreate($payload, $actor);
+        unset($payload['team_ids']);
+
+        return DB::transaction(function () use ($payload, $teamIds): User {
+            $user = User::create($payload);
+            $this->syncTeams($user, $teamIds);
+
+            return $user->refresh()->load('teams:id,name,slug');
+        });
     }
 
-    public function update(User $user, array $payload): User
+    public function update(User $user, array $payload, ?User $actor = null): User
     {
+        $teamIds = $this->resolveTeamIdsForUpdate($payload, $actor);
+        unset($payload['team_ids']);
+
         if (!array_key_exists('password', $payload) || trim((string) $payload['password']) === '') {
             unset($payload['password']);
         }
 
-        $user->update($payload);
+        DB::transaction(function () use ($user, $payload, $teamIds): void {
+            $user->update($payload);
 
-        return $user->refresh();
+            if (is_array($teamIds)) {
+                $this->syncTeams($user, $teamIds);
+            }
+        });
+
+        return $user->refresh()->load('teams:id,name,slug');
     }
 
     public function delete(User $user): void
     {
         $user->delete();
+    }
+
+    /**
+     * @param  mixed  $teamIds
+     * @return array<int, int>
+     */
+    protected function normalizeTeamIds(mixed $teamIds): array
+    {
+        return collect(Arr::wrap($teamIds))
+            ->map(fn ($id) => is_numeric($id) ? (int) $id : null)
+            ->filter(fn ($id) => is_int($id) && $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Sync user team memberships with default member role.
+     *
+     * @param  array<int, int>  $teamIds
+     */
+    protected function syncTeams(User $user, array $teamIds): void
+    {
+        $existingRoles = $user->teamMemberships()
+            ->get(['team_id', 'role'])
+            ->mapWithKeys(fn ($membership) => [(int) $membership->team_id => (string) $membership->role->value])
+            ->all();
+
+        $syncPayload = collect($teamIds)->mapWithKeys(function (int $teamId) use ($existingRoles): array {
+            $role = $existingRoles[$teamId] ?? TeamRole::Member->value;
+
+            return [$teamId => ['role' => $role]];
+        })->all();
+
+        $user->teams()->sync($syncPayload);
+
+        $currentTeamId = $user->current_team_id;
+        $nextCurrentTeamId = null;
+
+        if ($currentTeamId && in_array($currentTeamId, $teamIds, true)) {
+            $nextCurrentTeamId = $currentTeamId;
+        } elseif (!empty($teamIds)) {
+            $nextCurrentTeamId = $teamIds[0];
+        }
+
+        $user->update(['current_team_id' => $nextCurrentTeamId]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<int, int>
+     */
+    protected function resolveTeamIdsForCreate(array $payload, ?User $actor): array
+    {
+        if ($actor !== null && ! $actor->isSuperAdmin()) {
+            return $actor->current_team_id ? [(int) $actor->current_team_id] : [];
+        }
+
+        return $this->normalizeTeamIds($payload['team_ids'] ?? []);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<int, int>|null
+     */
+    protected function resolveTeamIdsForUpdate(array $payload, ?User $actor): ?array
+    {
+        if ($actor !== null && ! $actor->isSuperAdmin()) {
+            return null;
+        }
+
+        return array_key_exists('team_ids', $payload)
+            ? $this->normalizeTeamIds($payload['team_ids'] ?? [])
+            : null;
     }
 }

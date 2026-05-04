@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToCurrentTeam;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PembayaranSeleksi extends Model
 {
-    use HasFactory;
+    use BelongsToCurrentTeam, HasFactory;
 
     protected $fillable = [
         'pendaftar_id',
@@ -58,3 +59,5 @@ class PembayaranSeleksi extends Model
         return $this->belongsTo(User::class, 'verified_by');
     }
 }
+
+

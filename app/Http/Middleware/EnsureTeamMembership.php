@@ -59,6 +59,14 @@ class EnsureTeamMembership
     {
         $team = $request->route('current_team') ?? $request->route('team');
 
+        if (! $team) {
+            $team = $request->attributes->get('resolved_team');
+        }
+
+        if (! $team) {
+            $team = $request->user()?->currentTeam;
+        }
+
         if (is_string($team)) {
             $team = Team::where('slug', $team)->first();
         }

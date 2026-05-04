@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Eraport;
 
 use App\Http\Controllers\Api\V1\ApiController;
 use App\Http\Requests\Api\V1\Eraport\SaveEraportRaportRequest;
+use App\Http\Requests\Api\V1\Eraport\SyncEraportRaportFromDailyAssessmentsRequest;
 use App\Http\Requests\Api\V1\Eraport\SyncEraportRaportDetailRequest;
 use App\Http\Requests\Api\V1\Eraport\UpdateEraportRaportStatusRequest;
 use App\Models\EraportRaport;
@@ -84,6 +85,28 @@ class EraportRaportController extends ApiController
         $raport = $this->raportService->syncDetails($eraportRaport, $request->validated('details'));
 
         return $this->successResponse('Detail e-raport berhasil disinkronkan.', $raport);
+    }
+
+    /**
+     * Sync raport details from daily assessments with month-period aggregation.
+     */
+    public function syncFromDailyAssessments(
+        SyncEraportRaportFromDailyAssessmentsRequest $request,
+        EraportRaport $eraportRaport
+    ): JsonResponse {
+        $payload = $request->validated();
+        $result = $this->raportService->syncFromDailyAssessments(
+            $eraportRaport,
+            (string) $payload['start_month'],
+            (int) ($payload['months_count'] ?? 3),
+            (bool) ($payload['overwrite_narasi'] ?? false),
+        );
+
+        return $this->successResponse(
+            'Detail e-raport berhasil ditarik dari penilaian harian.',
+            $result['raport'],
+            $result['meta'],
+        );
     }
 
     /**

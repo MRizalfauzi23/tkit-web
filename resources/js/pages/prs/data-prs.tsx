@@ -33,6 +33,7 @@ const tableFields: FieldDef[] = [
     { key: 'username', label: 'Username', type: 'text' },
     { key: 'password_plaintext', label: 'Password', type: 'text' },
     { key: 'nama_lengkap', label: 'Nama Lengkap', type: 'text' },
+    { key: 'usia', label: 'Usia', type: 'text' },
     { key: 'jenis_pendaftaran', label: 'Jenis', type: 'text' },
     { key: 'gelombang_ppdb', label: 'Gelombang', type: 'text' },
     { key: 'kelas', label: 'Kelas', type: 'text' },
@@ -49,6 +50,10 @@ export default function PrsDataPrs({ currentTeam }: Props) {
             endpoint="/api/v1/master/pendaftars"
             fields={fields}
             tableFields={tableFields}
+            enableDetailView
+            detailPagePathBuilder={(id) =>
+                currentTeam ? `/${currentTeam.slug}/prs/data-prs/${id}` : `/prs/data-prs/${id}`
+            }
             currentTeam={currentTeam}
         />
     );

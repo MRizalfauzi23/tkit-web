@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\Angket\AngketPertanyaanController;
 use App\Http\Controllers\Api\V1\Angket\AngketSectionController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Eraport\EraportAspekController;
+use App\Http\Controllers\Api\V1\Eraport\EraportDailyAssessmentController;
 use App\Http\Controllers\Api\V1\Eraport\EraportIndikatorController;
 use App\Http\Controllers\Api\V1\Eraport\EraportObservasiController;
 use App\Http\Controllers\Api\V1\Eraport\EraportRaportController;
@@ -38,6 +39,7 @@ use App\Http\Controllers\Api\V1\Ppdb\PendaftaranController;
 use App\Http\Controllers\Api\V1\Ppdb\PembayaranController;
 use App\Http\Controllers\Api\V1\Ppdb\RegionController;
 use App\Http\Controllers\Api\V1\Prs\PrsAngketController;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1/auth')->group(function (): void {
@@ -49,7 +51,7 @@ Route::prefix('v1/auth')->group(function (): void {
     });
 });
 
-Route::prefix('v1/master')->middleware(['auth:sanctum', 'token.idle'])->group(function (): void {
+Route::prefix('v1/master')->middleware(['auth:sanctum', 'token.idle', 'team.context'])->group(function (): void {
     Route::post('tahun-ajaran/import', [TahunAjaranController::class, 'import']);
     Route::apiResource('tahun-ajaran', TahunAjaranController::class)->parameters(['tahun-ajaran' => 'tahun_ajaran']);
     Route::apiResource('kelas', KelasController::class)->parameters(['kelas' => 'kelas']);
@@ -84,10 +86,11 @@ Route::prefix('v1/master')->middleware(['auth:sanctum', 'token.idle'])->group(fu
     Route::apiResource('pendaftars', PendaftarController::class)->parameters(['pendaftars' => 'pendaftar']);
     Route::apiResource('roles', RoleController::class)->parameters(['roles' => 'role']);
     Route::apiResource('permissions', PermissionController::class)->parameters(['permissions' => 'permission']);
+    Route::get('users/teams', [UserController::class, 'teams']);
     Route::apiResource('users', UserController::class)->parameters(['users' => 'user']);
 });
 
-Route::prefix('v1/master/angket')->middleware(['auth:sanctum', 'token.idle'])->group(function (): void {
+Route::prefix('v1/master/angket')->middleware(['auth:sanctum', 'token.idle', 'team.context'])->group(function (): void {
     Route::apiResource('forms', AngketFormController::class)->parameters(['forms' => 'angket_form']);
     Route::apiResource('sections', AngketSectionController::class)->parameters(['sections' => 'angket_section']);
     Route::get('pertanyaans/{angket_pertanyaan}/bank-soal', [AngketPertanyaanController::class, 'bankSoalDetail']);
@@ -110,7 +113,7 @@ Route::prefix('v1/ppdb')->group(function (): void {
     });
 });
 
-Route::prefix('v1/eraport')->middleware(['auth:sanctum', 'token.idle'])->group(function (): void {
+Route::prefix('v1/eraport')->middleware(['auth:sanctum', 'token.idle', 'team.context'])->group(function (): void {
     Route::post('indikators/sync-default', [EraportIndikatorController::class, 'syncDefault'])
         ->middleware('permission:eraport.master.manage');
     Route::apiResource('aspeks', EraportAspekController::class)
@@ -125,22 +128,35 @@ Route::prefix('v1/eraport')->middleware(['auth:sanctum', 'token.idle'])->group(f
     Route::apiResource('observasis', EraportObservasiController::class)
         ->middleware('permission:eraport.observasi.manage')
         ->parameters(['observasis' => 'eraport_observasi']);
+    Route::get('daily-assessments/matrix', [EraportDailyAssessmentController::class, 'matrix'])
+        ->middleware('permission:eraport.observasi.manage');
+    Route::get('daily-assessments/summaries', [EraportDailyAssessmentController::class, 'summaries'])
+        ->middleware('permission:eraport.observasi.manage');
+    Route::put('daily-assessments/matrix', [EraportDailyAssessmentController::class, 'syncMatrix'])
+        ->middleware('permission:eraport.observasi.manage')
+        ->withoutMiddleware([ValidateCsrfToken::class]);
+    Route::apiResource('daily-assessments', EraportDailyAssessmentController::class)
+        ->middleware('permission:eraport.observasi.manage')
+        ->parameters(['daily-assessments' => 'daily_assessment']);
+
     Route::apiResource('raports', EraportRaportController::class)
         ->middleware('permission:eraport.raport.manage')
         ->parameters(['raports' => 'eraport_raport']);
     Route::put('raports/{eraport_raport}/details', [EraportRaportController::class, 'syncDetails'])
         ->middleware('permission:eraport.raport.manage');
+    Route::post('raports/{eraport_raport}/sync-from-daily-assessments', [EraportRaportController::class, 'syncFromDailyAssessments'])
+        ->middleware('permission:eraport.raport.manage');
     Route::patch('raports/{eraport_raport}/status', [EraportRaportController::class, 'updateStatus'])
         ->middleware('permission:eraport.raport.manage|eraport.raport.validate|eraport.raport.publish');
 });
 
-Route::prefix('v1/prs')->middleware(['auth:sanctum', 'token.idle'])->group(function (): void {
+Route::prefix('v1/prs')->middleware(['auth:sanctum', 'token.idle', 'team.context'])->group(function (): void {
     Route::get('data-angket', [PrsAngketController::class, 'index']);
     Route::patch('data-angket/follow-up/{pendaftar}', [PrsAngketController::class, 'updateFollowUp']);
     Route::get('data-angket/{session}', [PrsAngketController::class, 'show']);
 });
 
-Route::prefix('v1/notifications')->middleware(['auth:sanctum', 'token.idle'])->group(function (): void {
+Route::prefix('v1/notifications')->middleware(['auth:sanctum', 'token.idle', 'team.context'])->group(function (): void {
     Route::post('fcm-tokens', [FcmDeviceTokenController::class, 'store']);
     Route::delete('fcm-tokens', [FcmDeviceTokenController::class, 'destroy']);
     Route::get('inbox', [NotificationInboxController::class, 'index']);

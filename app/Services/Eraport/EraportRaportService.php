@@ -3,9 +3,12 @@
 namespace App\Services\Eraport;
 
 use Illuminate\Database\Eloquent\Builder;
+use App\Models\EraportDailyAssessment;
 use App\Models\EraportActivityLog;
 use App\Models\EraportRaport;
+use App\Models\EraportSkalaCapaian;
 use App\Services\Notification\FcmNotificationDispatcher;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -33,10 +36,6 @@ class EraportRaportService
             ->when(
                 ! empty($filters['kelas_id']),
                 fn ($query) => $query->where('kelas_id', (int) $filters['kelas_id'])
-            )
-            ->when(
-                ! empty($filters['semester']),
-                fn ($query) => $query->where('semester', (int) $filters['semester'])
             )
             ->when(
                 ! empty($filters['status']),
@@ -67,8 +66,7 @@ class EraportRaportService
                                     ->where('kode', 'like', "%{$keyword}%")
                                     ->orWhere('nama', 'like', "%{$keyword}%");
                             })
-                            ->orWhere('status', 'like', "%{$keyword}%")
-                            ->orWhere('semester', 'like', "%{$keyword}%");
+                            ->orWhere('status', 'like', "%{$keyword}%");
                     });
                 }
             )
@@ -159,6 +157,98 @@ class EraportRaportService
 
             return $this->loadDetail($raport->refresh());
         });
+    }
+
+    /**
+     * Sync raport details from daily assessments by period.
+     *
+     * Flow: daily -> monthly average -> period(3 months) average -> raport detail nilai.
+     *
+     * @return array{raport:EraportRaport,meta:array<string,mixed>}
+     */
+    public function syncFromDailyAssessments(
+        EraportRaport $raport,
+        string $startMonth,
+        int $monthsCount = 3,
+        bool $overwriteNarasi = false,
+    ): array {
+        $start = CarbonImmutable::createFromFormat('Y-m', $startMonth)->startOfMonth();
+        $end = $start->addMonths($monthsCount)->subDay()->endOfDay();
+
+        $rawRows = EraportDailyAssessment::query()
+            ->where('pendaftar_id', $raport->pendaftar_id)
+            ->whereBetween('tanggal_penilaian', [$start->toDateString(), $end->toDateString()])
+            ->get(['eraport_indikator_id', 'tanggal_penilaian', 'nilai']);
+
+        $monthlyBuckets = [];
+        foreach ($rawRows as $row) {
+            $indikatorId = (int) $row->eraport_indikator_id;
+            $monthKey = CarbonImmutable::parse((string) $row->tanggal_penilaian)->format('Y-m');
+            $monthlyBuckets[$indikatorId] ??= [];
+            $monthlyBuckets[$indikatorId][$monthKey] ??= [];
+            $monthlyBuckets[$indikatorId][$monthKey][] = (int) $row->nilai;
+        }
+
+        $periodAverages = [];
+        foreach ($monthlyBuckets as $indikatorId => $months) {
+            $monthlyAverages = [];
+            foreach ($months as $month => $scores) {
+                if ($scores === []) {
+                    continue;
+                }
+                $monthlyAverages[$month] = array_sum($scores) / count($scores);
+            }
+
+            if ($monthlyAverages === []) {
+                continue;
+            }
+
+            $periodAverages[$indikatorId] = array_sum($monthlyAverages) / count($monthlyAverages);
+        }
+
+        $skalaMap = EraportSkalaCapaian::query()
+            ->where('is_active', true)
+            ->whereNotNull('nilai')
+            ->orderBy('urutan')
+            ->orderBy('id')
+            ->get(['id', 'nilai'])
+            ->map(fn (EraportSkalaCapaian $item): array => [
+                'id' => (int) $item->id,
+                'nilai' => (int) $item->nilai,
+            ])
+            ->values()
+            ->all();
+
+        $details = [];
+        $urutan = 1;
+        foreach ($periodAverages as $indikatorId => $average) {
+            $roundedValue = (int) round($average);
+            $matchedSkala = $this->resolveNearestSkala($roundedValue, $skalaMap);
+            $details[] = [
+                'eraport_indikator_id' => (int) $indikatorId,
+                'eraport_skala_capaian_id' => $matchedSkala['id'] ?? null,
+                'nilai' => $roundedValue,
+                'narasi' => $overwriteNarasi ? null : ($raport->details()->where('eraport_indikator_id', (int) $indikatorId)->value('narasi')),
+                'urutan' => $urutan++,
+            ];
+        }
+
+        $updatedRaport = $details === []
+            ? $this->loadDetail($raport->refresh())
+            : $this->syncDetails($raport, $details);
+
+        return [
+            'raport' => $updatedRaport,
+            'meta' => [
+                'start_month' => $start->format('Y-m'),
+                'end_month' => $end->format('Y-m'),
+                'months_count' => $monthsCount,
+                'period_start_date' => $start->toDateString(),
+                'period_end_date' => $end->toDateString(),
+                'daily_records_count' => $rawRows->count(),
+                'indicators_synced' => count($details),
+            ],
+        ];
     }
 
     /**
@@ -272,14 +362,13 @@ class EraportRaportService
             return;
         }
 
-        $semester = (int) $raport->semester;
         $tahunAjaran = (string) ($raport->tahunAjaran?->nama ?? '-');
 
         $this->fcmNotificationDispatcher->dispatchToUsers(
             [(int) $raport->pendaftar->user_id],
             [
                 'title' => 'E-Raport Sudah Dipublish',
-                'body' => "E-Raport semester {$semester} tahun ajaran {$tahunAjaran} sudah tersedia.",
+                'body' => "E-Raport tahun ajaran {$tahunAjaran} sudah tersedia.",
             ],
             [
                 'category' => 'eraport_published',
@@ -287,5 +376,29 @@ class EraportRaportService
                 'url' => '/user/raport',
             ],
         );
+    }
+
+    /**
+     * @param  array<int,array{id:int,nilai:int}>  $skalaMap
+     * @return array{id:int,nilai:int}|null
+     */
+    private function resolveNearestSkala(int $nilai, array $skalaMap): ?array
+    {
+        if ($skalaMap === []) {
+            return null;
+        }
+
+        $best = null;
+        $bestDistance = PHP_INT_MAX;
+
+        foreach ($skalaMap as $item) {
+            $distance = abs($item['nilai'] - $nilai);
+            if ($distance < $bestDistance) {
+                $bestDistance = $distance;
+                $best = $item;
+            }
+        }
+
+        return $best;
     }
 }

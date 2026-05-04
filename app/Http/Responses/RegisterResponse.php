@@ -13,16 +13,26 @@ class RegisterResponse implements RegisterResponseContract
     public function toResponse($request): Response
     {
         $user = $request->user();
-        $team = $user?->currentTeam ?? $user?->personalTeam();
+        $resolvedTeam = $request->attributes->get('resolved_team');
+        $team = ($resolvedTeam && $user?->belongsToTeam($resolvedTeam))
+            ? $resolvedTeam
+            : ($user?->currentTeam ?? $user?->personalTeam());
 
         if (! $team) {
             abort(403);
         }
 
-        URL::defaults(['current_team' => $team->slug]);
+        $mode = (string) config('tenancy.mode', 'hybrid');
+        $useSubdomain = in_array($mode, ['subdomain', 'hybrid'], true) && $resolvedTeam !== null;
+
+        URL::defaults($useSubdomain
+            ? ['team' => $team->slug]
+            : ['current_team' => $team->slug, 'team' => $team->slug]);
 
         return $request->wantsJson()
             ? new JsonResponse(['two_factor' => false], 201)
-            : redirect()->intended("/{$team->slug}".Fortify::redirects('register'));
+            : redirect()->intended($useSubdomain
+                ? Fortify::redirects('register')
+                : "/{$team->slug}".Fortify::redirects('register'));
     }
 }

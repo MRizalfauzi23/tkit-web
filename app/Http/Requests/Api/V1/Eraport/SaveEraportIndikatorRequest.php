@@ -31,7 +31,6 @@ class SaveEraportIndikatorRequest extends FormRequest
                 Rule::unique('eraport_indikators', 'kode')->ignore($this->route('eraport_indikator')),
             ],
             'kelompok' => ['required', 'string', 'max:30'],
-            'semester' => ['nullable', 'integer', 'between:1,2'],
             'urutan' => ['sometimes', 'integer', 'min:1'],
             'urutan_cetak' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'indikator' => ['required', 'string'],

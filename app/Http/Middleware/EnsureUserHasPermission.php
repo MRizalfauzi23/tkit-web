@@ -25,10 +25,7 @@ class EnsureUserHasPermission
             ], 401);
         }
 
-        if (
-            (isset($user->role) && (string) $user->role === 'admin')
-            || $user->hasRole('admin')
-        ) {
+        if ($user->isSuperAdmin() || (isset($user->role) && (string) $user->role === 'admin') || $user->hasRole('admin')) {
             return $next($request);
         }
 
@@ -56,4 +53,3 @@ class EnsureUserHasPermission
         ], 403);
     }
 }
-

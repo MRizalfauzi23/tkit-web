@@ -1,5 +1,5 @@
 import { Head, router } from '@inertiajs/react';
-import { BookOpenText, ChevronDown, CircleDot, Download, ListChecks, Pencil, Plus, Save, Search, Sparkles, TextCursorInput, Trash2, Upload } from 'lucide-react';
+import { BookOpenText, ChevronDown, CircleDot, Download, Eye, ListChecks, Pencil, Plus, Save, Search, Sparkles, TextCursorInput, Trash2, Upload } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import * as XLSX from 'xlsx';
@@ -39,6 +39,8 @@ export type MasterDataIndexProps = {
     tableFields?: FieldDef[];
     hiddenFormFieldKeys?: string[];
     extraHeaderActions?: ExtraHeaderAction[];
+    enableDetailView?: boolean;
+    detailPagePathBuilder?: (id: number) => string;
     currentTeam?: { slug: string } | null;
 };
 
@@ -139,9 +141,10 @@ const lookupEndpointByFieldKey: Record<string, string> = {
     eraport_indikator_id: '/api/v1/eraport/indikators',
     eraport_skala_capaian_id: '/api/v1/eraport/skala-capaians',
     permission_ids: '/api/v1/master/permissions',
+    team_ids: '/api/v1/master/users/teams',
 };
 
-const multiSelectFieldKeys = ['permission_ids'] as const;
+const multiSelectFieldKeys = ['permission_ids', 'team_ids'] as const;
 
 const selectOptionsByFieldKey: Record<string, LookupOption[]> = {
     jenis_kelamin: [
@@ -185,7 +188,7 @@ const selectOptionsByFieldKey: Record<string, LookupOption[]> = {
         { value: 'naratif', label: 'Naratif' },
     ],
     role: [
-        { value: 'super_admin', label: 'Super Admin' },
+        { value: 'superadmin', label: 'Super Admin' },
         { value: 'admin', label: 'Admin' },
         { value: 'operator', label: 'Operator' },
         { value: 'guru', label: 'Guru' },
@@ -520,7 +523,7 @@ function parseFieldValue(field: FieldDef, value: unknown, fromImport: boolean): 
         return value instanceof File ? value : null;
     }
 
-    if (field.key === 'permission_ids') {
+    if (multiSelectFieldKeys.includes(field.key as (typeof multiSelectFieldKeys)[number])) {
         const rawArray = Array.isArray(value)
             ? value
             : typeof value === 'string'
@@ -610,6 +613,10 @@ function getPermissionSelection(value: FormValue): string[] {
     }
 
     return value.map((entry) => String(entry)).filter((entry) => entry !== '');
+}
+
+function getMultiSelectValues(value: FormValue): string[] {
+    return getPermissionSelection(value);
 }
 
 function renderObjectValue(value: Record<string, unknown>): string {
@@ -951,6 +958,8 @@ export default function MasterDataIndex({
     tableFields: tableFieldsProp,
     hiddenFormFieldKeys = [],
     extraHeaderActions = [],
+    enableDetailView = false,
+    detailPagePathBuilder,
     currentTeam,
 }: MasterDataIndexProps) {
     const isAngketPertanyaanForm = endpoint === '/api/v1/master/angket/pertanyaans';
@@ -1655,6 +1664,17 @@ export default function MasterDataIndex({
                 return;
             }
 
+            if (field.key === 'team_ids') {
+                const teams = Array.isArray(item.teams)
+                    ? (item.teams as Array<Record<string, unknown>>)
+                    : [];
+                initial[field.key] = teams
+                    .map((team) => String(team.id ?? ''))
+                    .filter((id) => id !== '');
+
+                return;
+            }
+
             if (hasLookupField || hasSelectOptionsField) {
                 if (
                     typeof rawValue === 'object'
@@ -1772,7 +1792,7 @@ export default function MasterDataIndex({
     }
 
     function getSelectOptions(fieldKey: string): LookupOption[] | null {
-        if (fieldKey === 'permission_ids') {
+        if (multiSelectFieldKeys.includes(fieldKey as (typeof multiSelectFieldKeys)[number])) {
             return null;
         }
 
@@ -1921,6 +1941,19 @@ export default function MasterDataIndex({
     function openDeleteDialog(item: MasterItem): void {
         setDeletingItem(item);
         setIsDeleteDialogOpen(true);
+    }
+
+    async function openDetailDialog(item: MasterItem): Promise<void> {
+        if (!enableDetailView || typeof item.id !== 'number') {
+            return;
+        }
+
+        if (detailPagePathBuilder) {
+            router.visit(detailPagePathBuilder(item.id));
+            return;
+        }
+
+        toast.error('Halaman detail belum dikonfigurasi.');
     }
 
     async function handleDelete(): Promise<void> {
@@ -2275,6 +2308,37 @@ export default function MasterDataIndex({
                 .map((permission) => {
                     const name = permission.name;
                     const slug = permission.slug;
+
+                    if (typeof name === 'string' && name.trim() !== '') {
+                        return name.trim();
+                    }
+
+                    if (typeof slug === 'string' && slug.trim() !== '') {
+                        return slug.trim();
+                    }
+
+                    return '';
+                })
+                .filter((label) => label !== '');
+
+            const joined = labels.join(', ');
+
+            return joined.length > 48 ? `${joined.slice(0, 48)}...` : joined;
+        }
+
+        if (field.key === 'team_ids') {
+            const teams = Array.isArray(item.teams)
+                ? (item.teams as Array<Record<string, unknown>>)
+                : [];
+
+            if (teams.length === 0) {
+                return '-';
+            }
+
+            const labels = teams
+                .map((team) => {
+                    const name = team.name;
+                    const slug = team.slug;
 
                     if (typeof name === 'string' && name.trim() !== '') {
                         return name.trim();
@@ -2732,6 +2796,15 @@ export default function MasterDataIndex({
                                                     ))}
                                                     <td className="px-3 py-3">
                                                         <div className="flex justify-end gap-2">
+                                                            {enableDetailView && (
+                                                                <Button
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    onClick={() => void openDetailDialog(item)}
+                                                                >
+                                                                    <Eye className="h-4 w-4" />
+                                                                </Button>
+                                                            )}
                                                             <Button
                                                                 size="sm"
                                                                 className="bg-amber-400 text-amber-900 hover:bg-amber-500"
@@ -2896,74 +2969,103 @@ export default function MasterDataIndex({
                                         {field.label}
                                         {field.required ? ' *' : ''}
                                     </Label>
-                                    {field.key === 'permission_ids' ? (
-                                        <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() => {
-                                                        const options = lookupOptions.permission_ids ?? [];
+                                    {multiSelectFieldKeys.includes(field.key as (typeof multiSelectFieldKeys)[number]) ? (
+                                        field.key === 'team_ids' ? (
+                                            <div className="space-y-2">
+                                                <Select
+                                                    value={getMultiSelectValues(form[field.key])[0] ?? ''}
+                                                    onValueChange={(value) =>
                                                         setForm((prev) => ({
                                                             ...prev,
-                                                            permission_ids: options.map((option) => option.value),
-                                                        }));
-                                                    }}
-                                                >
-                                                    Pilih Semua
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() =>
-                                                        setForm((prev) => ({
-                                                            ...prev,
-                                                            permission_ids: [],
+                                                            [field.key]: value === '__none__' ? [] : [value],
                                                         }))
                                                     }
                                                 >
-                                                    Kosongkan
-                                                </Button>
+                                                    <SelectTrigger className="h-11 w-full rounded-lg bg-white">
+                                                        <SelectValue placeholder="Pilih team" />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        <SelectItem value="__none__">- Tidak dipilih -</SelectItem>
+                                                        {(lookupOptions[field.key] ?? []).map((option) => (
+                                                            <SelectItem key={option.value} value={option.value}>
+                                                                {option.label}
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                                <p className="text-xs text-slate-500">
+                                                    Pilih 1 team untuk user ini.
+                                                </p>
                                             </div>
-                                            <div className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto rounded-md border border-slate-200 bg-white p-3 md:grid-cols-2">
-                                                {(lookupOptions.permission_ids ?? []).map((option) => {
-                                                    const selectedIds = getPermissionSelection(form.permission_ids);
-                                                    const checked = selectedIds.includes(option.value);
+                                        ) : (
+                                            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => {
+                                                            const options = lookupOptions[field.key] ?? [];
+                                                            setForm((prev) => ({
+                                                                ...prev,
+                                                                [field.key]: options.map((option) => option.value),
+                                                            }));
+                                                        }}
+                                                    >
+                                                        Pilih Semua
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() =>
+                                                            setForm((prev) => ({
+                                                                ...prev,
+                                                                [field.key]: [],
+                                                            }))
+                                                        }
+                                                    >
+                                                        Kosongkan
+                                                    </Button>
+                                                </div>
+                                                <div className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto rounded-md border border-slate-200 bg-white p-3 md:grid-cols-2">
+                                                    {(lookupOptions[field.key] ?? []).map((option) => {
+                                                        const selectedIds = getMultiSelectValues(form[field.key]);
+                                                        const checked = selectedIds.includes(option.value);
 
-                                                    return (
-                                                        <label
-                                                            key={option.value}
-                                                            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm transition hover:bg-slate-50"
-                                                        >
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={checked}
-                                                                onChange={(event) =>
-                                                                    setForm((prev) => {
-                                                                        const current = getPermissionSelection(prev.permission_ids);
-                                                                        const next = event.target.checked
-                                                                            ? [...new Set([...current, option.value])]
-                                                                            : current.filter((id) => id !== option.value);
+                                                        return (
+                                                            <label
+                                                                key={option.value}
+                                                                className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm transition hover:bg-slate-50"
+                                                            >
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={checked}
+                                                                    onChange={(event) =>
+                                                                        setForm((prev) => {
+                                                                            const current = getMultiSelectValues(prev[field.key]);
+                                                                            const next = event.target.checked
+                                                                                ? [...new Set([...current, option.value])]
+                                                                                : current.filter((id) => id !== option.value);
 
-                                                                        return {
-                                                                            ...prev,
-                                                                            permission_ids: next,
-                                                                        };
-                                                                    })
-                                                                }
-                                                                className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-                                                            />
-                                                            <span>{option.label}</span>
-                                                        </label>
-                                                    );
-                                                })}
+                                                                            return {
+                                                                                ...prev,
+                                                                                [field.key]: next,
+                                                                            };
+                                                                        })
+                                                                    }
+                                                                    className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                                                                />
+                                                                <span>{option.label}</span>
+                                                            </label>
+                                                        );
+                                                    })}
+                                                </div>
+                                                <p className="text-xs text-slate-500">
+                                                    Pilih permission yang akan di-assign ke role ini.
+                                                </p>
                                             </div>
-                                            <p className="text-xs text-slate-500">
-                                                Pilih permission yang akan di-assign ke role ini.
-                                            </p>
-                                        </div>
+                                        )
                                     ) : isAngketPertanyaanForm && field.key === 'tipe_pertanyaan' ? (
                                         <div className="space-y-2.5">
                                             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -3438,6 +3540,7 @@ export default function MasterDataIndex({
                     </form>
                 </DialogContent>
             </Dialog>
+
 
             <Dialog
                 open={isQuickAngketFormDialogOpen}

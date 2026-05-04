@@ -2,8 +2,11 @@
 
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\EnsureCurrentTeamContext;
+use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Middleware\EnsureTokenIsNotIdle;
 use App\Http\Middleware\EnsureUserHasPermission;
+use App\Http\Middleware\ResolveTeamFromHost;
 use App\Http\Middleware\SetTeamUrlDefaults;
 use App\Http\Middleware\UseAccessTokenFromCookie;
 use Illuminate\Foundation\Application;
@@ -27,6 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
             HandleAppearance::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
+            ResolveTeamFromHost::class,
             SetTeamUrlDefaults::class,
         ]);
 
@@ -37,6 +41,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'token.idle' => EnsureTokenIsNotIdle::class,
             'permission' => EnsureUserHasPermission::class,
+            'team.context' => EnsureCurrentTeamContext::class,
+            'superadmin' => EnsureSuperAdmin::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

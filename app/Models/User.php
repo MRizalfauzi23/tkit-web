@@ -86,6 +86,13 @@ class User extends Authenticatable
             ->exists();
     }
 
+    public function isSuperAdmin(): bool
+    {
+        return (string) ($this->role ?? '') === 'superadmin'
+            || ((int) $this->id === 1 && strtolower((string) $this->username) === 'admin')
+            || $this->hasRole('superadmin');
+    }
+
     public function hasPermission(string $permission): bool
     {
         return $this->roles()

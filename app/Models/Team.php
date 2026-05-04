@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['name', 'slug', 'is_personal'])]
+#[Fillable(['name', 'slug', 'domain', 'is_personal', 'navigation_settings'])]
 class Team extends Model
 {
     /** @use HasFactory<TeamFactory> */
@@ -90,6 +90,7 @@ class Team extends Model
     {
         return [
             'is_personal' => 'boolean',
+            'navigation_settings' => 'array',
         ];
     }
 

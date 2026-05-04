@@ -2,20 +2,23 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToCurrentTeam;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Models\Rombel;
 
 class Pendaftar extends Model
 {
-    use HasFactory;
+    use BelongsToCurrentTeam, HasFactory;
 
     protected $fillable = [
         'user_id',
         'tahun_ajaran_id',
         'gelombang_ppdb_id',
         'kelas_id',
+        'rombel_id',
         'jenis_pendaftaran_id',
         'nomor_pendaftaran',
         'password_plaintext',
@@ -23,6 +26,9 @@ class Pendaftar extends Model
         'status_seleksi',
         'status_pembayaran',
         'nama_lengkap',
+        'nama_panggilan',
+        'hobi',
+        'cita_cita',
         'nik',
         'tempat_lahir',
         'tanggal_lahir',
@@ -39,9 +45,17 @@ class Pendaftar extends Model
         'asal_sekolah_tipe',
         'asal_sekolah_lainnya',
         'nama_ayah',
+        'tempat_lahir_ayah',
+        'tanggal_lahir_ayah',
+        'pekerjaan_ayah',
+        'penghasilan_ayah',
         'pendidikan_ayah',
         'no_hp_ayah',
         'nama_ibu',
+        'tempat_lahir_ibu',
+        'tanggal_lahir_ibu',
+        'pekerjaan_ibu',
+        'penghasilan_ibu',
         'pendidikan_ibu',
         'no_hp_ibu',
         'prs_follow_up_note',
@@ -54,6 +68,9 @@ class Pendaftar extends Model
     {
         return [
             'tanggal_lahir' => 'date',
+            'tanggal_lahir_ayah' => 'date',
+            'tanggal_lahir_ibu' => 'date',
+            'rombel_id' => 'integer',
             'prs_follow_up_updated_at' => 'datetime',
             'is_sdm_almultazam' => 'boolean',
         ];
@@ -77,6 +94,11 @@ class Pendaftar extends Model
     public function kelas(): BelongsTo
     {
         return $this->belongsTo(Kelas::class);
+    }
+
+    public function rombel(): BelongsTo
+    {
+        return $this->belongsTo(Rombel::class);
     }
 
     public function jenisPendaftaran(): BelongsTo
@@ -109,3 +131,5 @@ class Pendaftar extends Model
         return $this->hasMany(EraportObservasi::class);
     }
 }
+
+
