@@ -68,6 +68,40 @@ class MidtransService
     }
 
     /**
+     * Fetch transaction status from Midtrans Core API by order id.
+     *
+     * @return array<string, mixed>
+     */
+    public function getTransactionStatus(string $orderId): array
+    {
+        $midtrans = $this->systemSettingService->getMidtransSettings();
+        $serverKey = (string) ($midtrans['server_key'] ?? '');
+        if ($serverKey === '') {
+            throw new RuntimeException('MIDTRANS_SERVER_KEY belum dikonfigurasi.');
+        }
+
+        $url = rtrim($this->coreApiBaseUrl(), '/').'/'.rawurlencode($orderId).'/status';
+
+        try {
+            $response = $this->http
+                ->withBasicAuth($serverKey, '')
+                ->timeout(15)
+                ->acceptJson()
+                ->get($url)
+                ->throw()
+                ->json();
+        } catch (RequestException $exception) {
+            $message = Arr::get($exception->response?->json(), 'error_messages.0')
+                ?? Arr::get($exception->response?->json(), 'status_message')
+                ?? 'Gagal mengambil status transaksi Midtrans.';
+
+            throw new RuntimeException((string) $message, (int) $exception->getCode(), $exception);
+        }
+
+        return is_array($response) ? $response : [];
+    }
+
+    /**
      * Validate Midtrans notification signature.
      */
     public function isValidNotificationSignature(array $notification): bool
@@ -156,5 +190,15 @@ class MidtransService
         return $isProduction
             ? 'https://app.midtrans.com/snap/v1'
             : 'https://app.sandbox.midtrans.com/snap/v1';
+    }
+
+    private function coreApiBaseUrl(): string
+    {
+        $midtrans = $this->systemSettingService->getMidtransSettings();
+        $isProduction = (bool) ($midtrans['is_production'] ?? false);
+
+        return $isProduction
+            ? 'https://api.midtrans.com/v2'
+            : 'https://api.sandbox.midtrans.com/v2';
     }
 }

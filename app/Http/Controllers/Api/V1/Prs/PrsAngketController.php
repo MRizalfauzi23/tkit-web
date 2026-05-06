@@ -38,7 +38,7 @@ class PrsAngketController extends ApiController
 
             $paginator = Pendaftar::query()
                 ->where('status_pembayaran', 'sudah_bayar')
-                ->whereDoesntHave('angketSessions')
+                ->whereDoesntHave('angketSessions', fn (Builder $query) => $query->withoutGlobalScope('current_team'))
                 ->when($search !== '', function (Builder $query) use ($search): void {
                     $query->where(function (Builder $searchQuery) use ($search): void {
                         $searchQuery
@@ -85,6 +85,7 @@ class PrsAngketController extends ApiController
         }
 
         $paginator = AngketPendaftarSession::query()
+            ->withoutGlobalScope('current_team')
             ->with([
                 'pendaftar:id,nomor_pendaftaran,nama_lengkap,no_hp_ayah,no_hp_ibu,prs_follow_up_note,prs_follow_up_updated_at',
                 'form:id,nama',
@@ -143,14 +144,23 @@ class PrsAngketController extends ApiController
     /**
      * Display detail jawaban for a PRS angket session.
      */
-    public function show(AngketPendaftarSession $session): JsonResponse
+    public function show(int $session): JsonResponse
     {
+        $session = AngketPendaftarSession::query()
+            ->withoutGlobalScope('current_team')
+            ->with([
+                'pendaftar:id,nomor_pendaftaran,nama_lengkap',
+                'form:id,nama',
+            ])
+            ->findOrFail($session);
+
         $session->loadMissing([
             'pendaftar:id,nomor_pendaftaran,nama_lengkap',
             'form:id,nama',
         ]);
 
         $jawabans = AngketJawaban::query()
+            ->withoutGlobalScope('current_team')
             ->where('angket_pendaftar_session_id', $session->id)
             ->orderBy('id')
             ->get([

@@ -38,6 +38,7 @@ type ActiveTahunAjaran = {
 type PendaftaranProps = {
     gelombangPpdbOptions: GelombangOption[];
     kelasOptions: SelectOption[];
+    rombelOptions: SelectOption[];
     activeTahunAjaran: ActiveTahunAjaran;
 };
 
@@ -95,6 +96,7 @@ type FormData = {
     pendidikan_ibu: string;
     no_hp_ibu: string;
     is_sdm_almultazam: boolean;
+    sdm_status: 'ya' | 'tidak' | 'lainnya';
     sdm_unit_kerja: string;
     setuju_ketentuan: boolean;
 };
@@ -271,6 +273,7 @@ const initialFormData: FormData = {
     pendidikan_ibu: '',
     no_hp_ibu: '',
     is_sdm_almultazam: false,
+    sdm_status: 'tidak',
     sdm_unit_kerja: '',
     setuju_ketentuan: false,
 };
@@ -278,6 +281,7 @@ const initialFormData: FormData = {
 export default function Pendaftaran({
     gelombangPpdbOptions,
     kelasOptions,
+    rombelOptions,
 }: PendaftaranProps) {
     const { auth, currentTeam } = usePage<{
         auth: { user?: AuthUser | null };
@@ -297,9 +301,10 @@ export default function Pendaftaran({
     const [cityOptions, setCityOptions] = useState<RegionOption[]>([]);
     const [districtOptions, setDistrictOptions] = useState<RegionOption[]>([]);
     const [villageOptions, setVillageOptions] = useState<RegionOption[]>([]);
-    const [rombelOptions, setRombelOptions] = useState<SelectOption[]>([]);
+    const [loadedRombelOptions, setLoadedRombelOptions] = useState<SelectOption[]>([]);
     const formRef = useRef<HTMLFormElement>(null);
-    const hasOptions = rombelOptions.length > 0 && gelombangPpdbOptions.length > 0;
+    const activeRombelOptions = loadedRombelOptions.length > 0 ? loadedRombelOptions : rombelOptions;
+    const hasOptions = activeRombelOptions.length > 0 && gelombangPpdbOptions.length > 0;
     const openedGelombang = gelombangPpdbOptions[0] ?? null;
 
     useEffect(() => {
@@ -309,6 +314,11 @@ export default function Pendaftaran({
     }, [openedGelombang]);
 
     useEffect(() => {
+        if (rombelOptions.length > 0) {
+            setLoadedRombelOptions(rombelOptions);
+            return;
+        }
+
         void (async () => {
             try {
                 const response = await fetch('/api/v1/master/rombels?per_page=100&page=1', {
@@ -323,12 +333,12 @@ export default function Pendaftaran({
                 }
 
                 const result = (await response.json()) as { data: SelectOption[] };
-                setRombelOptions(result.data ?? []);
+                setLoadedRombelOptions(result.data ?? []);
             } catch {
                 // ignore errors silently
             }
         })();
-    }, []);
+    }, [rombelOptions]);
 
     const fetchRegionOptions = async (url: string): Promise<RegionOption[]> => {
         const response = await fetch(url, {
@@ -418,6 +428,67 @@ export default function Pendaftaran({
         });
     };
 
+    const setFieldError = (key: keyof FormData, message: string | null) => {
+        setErrors((prev) => {
+            const next = { ...prev };
+            if (message && message.trim() !== '') {
+                next[key] = message;
+            } else {
+                delete next[key];
+            }
+            return next;
+        });
+    };
+
+    const handleFieldBlur = (key: keyof FormData) => {
+        if (key === 'nik') {
+            const nik = data.nik.trim();
+            setFieldError('nik', nik !== '' && nik.length !== 16 ? 'NIK harus terdiri dari 16 digit angka.' : null);
+            return;
+        }
+
+        if (key === 'no_hp_ayah') {
+            setFieldError(
+                'no_hp_ayah',
+                /^\d{12,20}$/.test(data.no_hp_ayah.trim())
+                    ? null
+                    : 'No. HP Ayah harus angka saja dengan panjang minimal 12 digit.',
+            );
+            return;
+        }
+
+        if (key === 'no_hp_ibu') {
+            setFieldError(
+                'no_hp_ibu',
+                /^\d{12,20}$/.test(data.no_hp_ibu.trim())
+                    ? null
+                    : 'No. HP Ibu harus angka saja dengan panjang minimal 12 digit.',
+            );
+            return;
+        }
+
+        const requiredTextFields: Array<keyof FormData> = [
+            'nama_lengkap',
+            'nama_ayah',
+            'nama_ibu',
+            'tempat_lahir',
+            'tanggal_lahir',
+            'alamat',
+        ];
+        if (requiredTextFields.includes(key)) {
+            const value = String(data[key] ?? '').trim();
+            const labels: Partial<Record<keyof FormData, string>> = {
+                nama_lengkap: 'Nama lengkap',
+                nama_ayah: 'Nama ayah',
+                nama_ibu: 'Nama ibu',
+                tempat_lahir: 'Tempat lahir',
+                tanggal_lahir: 'Tanggal lahir',
+                alamat: 'Alamat',
+            };
+            setFieldError(key, value === '' ? `${labels[key] ?? 'Field'} wajib diisi.` : null);
+        }
+    };
+
     const focusFirstErrorField = (errorKeys: string[]) => {
         const firstErrorKey = errorKeys[0];
         if (!firstErrorKey) {
@@ -474,6 +545,18 @@ export default function Pendaftaran({
             clientErrors.desa_code = 'Desa/Kelurahan wajib dipilih.';
         }
 
+        if (data.nik.trim() !== '' && data.nik.trim().length !== 16) {
+            clientErrors.nik = 'NIK harus terdiri dari 16 digit angka.';
+        }
+
+        if (!/^\d{12,20}$/.test(data.no_hp_ayah.trim())) {
+            clientErrors.no_hp_ayah = 'No. HP Ayah harus angka saja dengan panjang minimal 12 digit.';
+        }
+
+        if (!/^\d{12,20}$/.test(data.no_hp_ibu.trim())) {
+            clientErrors.no_hp_ibu = 'No. HP Ibu harus angka saja dengan panjang minimal 12 digit.';
+        }
+
         if (Object.keys(clientErrors).length > 0) {
             setErrors(clientErrors);
             setServerMessage('Periksa kembali data yang wajib diisi.');
@@ -507,6 +590,7 @@ export default function Pendaftaran({
                 nik: data.nik || null,
                 asal_sekolah_lainnya:
                     data.asal_sekolah_tipe === 'lainnya' ? data.asal_sekolah_lainnya : null,
+                sdm_status: data.sdm_status,
                 sdm_unit_kerja: data.is_sdm_almultazam ? data.sdm_unit_kerja : null,
             };
 
@@ -580,6 +664,9 @@ export default function Pendaftaran({
             });
 
             setErrors(nextErrors);
+            if (Object.keys(nextErrors).length > 0) {
+                focusFirstErrorField(Object.keys(nextErrors));
+            }
             setServerMessage(
                 errorResult.message
                     ?? (response.status === 419
@@ -811,7 +898,9 @@ export default function Pendaftaran({
                                         id="nik"
                                         value={data.nik}
                                         onChange={(event) => setField('nik', event.target.value.replace(/\D/g, '').slice(0, 16))}
+                                        onBlur={() => handleFieldBlur('nik')}
                                         inputMode="numeric"
+                                        pattern="\d{16}"
                                         maxLength={16}
                                     />
                                     <InputError message={errors.nik} />
@@ -822,6 +911,7 @@ export default function Pendaftaran({
                                         id="nama_lengkap"
                                         value={data.nama_lengkap}
                                         onChange={(event) => setField('nama_lengkap', event.target.value)}
+                                        onBlur={() => handleFieldBlur('nama_lengkap')}
                                         maxLength={150}
                                         required
                                     />
@@ -859,6 +949,7 @@ export default function Pendaftaran({
                                         id="tempat_lahir"
                                         value={data.tempat_lahir}
                                         onChange={(event) => setField('tempat_lahir', event.target.value)}
+                                        onBlur={() => handleFieldBlur('tempat_lahir')}
                                         maxLength={100}
                                         required
                                     />
@@ -871,6 +962,7 @@ export default function Pendaftaran({
                                         type="date"
                                         value={data.tanggal_lahir}
                                         onChange={(event) => setField('tanggal_lahir', event.target.value)}
+                                        onBlur={() => handleFieldBlur('tanggal_lahir')}
                                         required
                                     />
                                     <InputError message={errors.tanggal_lahir} />
@@ -1063,6 +1155,7 @@ export default function Pendaftaran({
                                         id="alamat"
                                         value={data.alamat}
                                         onChange={(event) => setField('alamat', event.target.value)}
+                                        onBlur={() => handleFieldBlur('alamat')}
                                         className="min-h-32 w-full rounded-lg border border-input bg-white px-3.5 py-3 text-[15px] outline-none transition-colors placeholder:text-slate-400 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                                         placeholder="Isi alamat lengkap sesuai domisili saat ini"
                                         required
@@ -1086,6 +1179,7 @@ export default function Pendaftaran({
                                                     id="nama_ayah"
                                                     value={data.nama_ayah}
                                                     onChange={(event) => setField('nama_ayah', event.target.value)}
+                                                    onBlur={() => handleFieldBlur('nama_ayah')}
                                                     maxLength={150}
                                                     required
                                                 />
@@ -1164,7 +1258,11 @@ export default function Pendaftaran({
                                                 <Input
                                                     id="no_hp_ayah"
                                                     value={data.no_hp_ayah}
-                                                    onChange={(event) => setField('no_hp_ayah', event.target.value)}
+                                                    onChange={(event) => setField('no_hp_ayah', event.target.value.replace(/\D/g, '').slice(0, 20))}
+                                                    onBlur={() => handleFieldBlur('no_hp_ayah')}
+                                                    inputMode="numeric"
+                                                    pattern="\d{12,20}"
+                                                    minLength={12}
                                                     maxLength={20}
                                                     required
                                                 />
@@ -1180,6 +1278,7 @@ export default function Pendaftaran({
                                                     id="nama_ibu"
                                                     value={data.nama_ibu}
                                                     onChange={(event) => setField('nama_ibu', event.target.value)}
+                                                    onBlur={() => handleFieldBlur('nama_ibu')}
                                                     maxLength={150}
                                                     required
                                                 />
@@ -1258,7 +1357,11 @@ export default function Pendaftaran({
                                                 <Input
                                                     id="no_hp_ibu"
                                                     value={data.no_hp_ibu}
-                                                    onChange={(event) => setField('no_hp_ibu', event.target.value)}
+                                                    onChange={(event) => setField('no_hp_ibu', event.target.value.replace(/\D/g, '').slice(0, 20))}
+                                                    onBlur={() => handleFieldBlur('no_hp_ibu')}
+                                                    inputMode="numeric"
+                                                    pattern="\d{12,20}"
+                                                    minLength={12}
                                                     maxLength={20}
                                                     required
                                                 />
@@ -1271,9 +1374,11 @@ export default function Pendaftaran({
                                         <div className="space-y-2">
                                             <Label htmlFor="is_sdm_almultazam">Apakah ayah/ibu bekerja di Al-Multazam?</Label>
                                             <Select
-                                                value={data.is_sdm_almultazam ? '1' : '0'}
+                                                value={data.sdm_status}
                                                 onValueChange={(value) => {
-                                                    const isSdm = value === '1';
+                                                    const status = value as 'ya' | 'tidak' | 'lainnya';
+                                                    const isSdm = status === 'ya';
+                                                    setField('sdm_status', status);
                                                     setField('is_sdm_almultazam', isSdm);
                                                     if (!isSdm) {
                                                         setField('sdm_unit_kerja', '');
@@ -1284,8 +1389,9 @@ export default function Pendaftaran({
                                                     <SelectValue placeholder="Pilih jawaban" />
                                                 </SelectTrigger>
                                                 <SelectContent>
-                                                    <SelectItem value="0">Tidak</SelectItem>
-                                                    <SelectItem value="1">Ya</SelectItem>
+                                                    <SelectItem value="tidak">Tidak</SelectItem>
+                                                    <SelectItem value="ya">Ya</SelectItem>
+                                                    <SelectItem value="lainnya">Lainnya (Kebijakan)</SelectItem>
                                                 </SelectContent>
                                             </Select>
                                             <InputError message={errors.is_sdm_almultazam} />

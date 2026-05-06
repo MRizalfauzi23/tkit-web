@@ -1,10 +1,13 @@
 <?php
 
 use App\Services\Eraport\EraportIndikatorService;
+use App\Services\Ppdb\MidtransService;
 use App\Models\Team;
+use App\Models\PembayaranSeleksi;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
@@ -360,3 +363,80 @@ Artisan::command('teams:reassign-data
 
     return 0;
 })->purpose('Re-assign data tenant per team dengan mode dry-run dan opsi assign master data');
+
+Artisan::command('payments:sync-midtrans-pending {--limit=200 : Maksimal transaksi yang diproses} {--older-than=60 : Ambil transaksi yang last update lebih tua dari N detik}', function (MidtransService $midtransService): int {
+    $limit = max(1, min((int) $this->option('limit'), 1000));
+    $olderThanSeconds = max(0, (int) $this->option('older-than'));
+    $cutoff = now()->subSeconds($olderThanSeconds);
+
+    $payments = PembayaranSeleksi::query()
+        ->with('pendaftar:id,status_pembayaran')
+        ->where('gateway_provider', 'midtrans')
+        ->whereIn('status_pembayaran', ['pending', 'menunggu_verifikasi'])
+        ->where('updated_at', '<=', $cutoff)
+        ->orderBy('updated_at')
+        ->limit($limit)
+        ->get();
+
+    $processed = 0;
+    $updated = 0;
+    $failed = 0;
+
+    foreach ($payments as $payment) {
+        $processed++;
+
+        try {
+            $statusPayload = $midtransService->getTransactionStatus((string) $payment->gateway_order_id);
+            $mappedStatus = $midtransService->mapStatus(
+                (string) ($statusPayload['transaction_status'] ?? ''),
+                isset($statusPayload['fraud_status']) ? (string) $statusPayload['fraud_status'] : null,
+            );
+
+            $nextPaymentStatus = (string) ($mappedStatus['payment_status'] ?? 'pending');
+            $nextPendaftarStatus = (string) ($mappedStatus['pendaftar_status'] ?? 'belum_bayar');
+            $transactionStatus = (string) ($statusPayload['transaction_status'] ?? '');
+            $grossAmount = isset($statusPayload['gross_amount']) ? (float) $statusPayload['gross_amount'] : null;
+            $paymentType = (string) ($statusPayload['payment_type'] ?? '');
+
+            $shouldUpdatePayment = $payment->status_pembayaran !== $nextPaymentStatus
+                || ($transactionStatus !== '' && $payment->gateway_transaction_status !== $transactionStatus)
+                || ($grossAmount !== null && (float) ($payment->nominal_bayar ?? 0.0) !== $grossAmount)
+                || ($paymentType !== '' && $payment->metode_pembayaran !== $paymentType);
+
+            if (! $shouldUpdatePayment) {
+                continue;
+            }
+
+            DB::transaction(function () use ($payment, $statusPayload, $nextPaymentStatus, $nextPendaftarStatus, $transactionStatus, $grossAmount, $paymentType): void {
+                $payment->update([
+                    'status_pembayaran' => $nextPaymentStatus,
+                    'nominal_bayar' => $grossAmount !== null ? $grossAmount : $payment->nominal_bayar,
+                    'metode_pembayaran' => $paymentType !== '' ? $paymentType : $payment->metode_pembayaran,
+                    'tanggal_bayar' => in_array($nextPaymentStatus, ['lunas', 'menunggu_verifikasi'], true)
+                        ? ($payment->tanggal_bayar ?? now()->toDateString())
+                        : $payment->tanggal_bayar,
+                    'gateway_transaction_id' => (string) ($statusPayload['transaction_id'] ?? $payment->gateway_transaction_id),
+                    'gateway_transaction_status' => $transactionStatus !== '' ? $transactionStatus : $payment->gateway_transaction_status,
+                    'gateway_last_payload' => $statusPayload,
+                ]);
+
+                $payment->pendaftar()->update([
+                    'status_pembayaran' => $nextPendaftarStatus,
+                ]);
+            });
+
+            $updated++;
+        } catch (\Throwable $exception) {
+            $failed++;
+            report($exception);
+        }
+    }
+
+    $this->info("Midtrans sync selesai. Diproses: {$processed}, diupdate: {$updated}, gagal: {$failed}.");
+
+    return $failed > 0 ? 1 : 0;
+})->purpose('Sinkronisasi status pembayaran Midtrans pending tanpa webhook');
+
+Schedule::command('payments:sync-midtrans-pending --limit=200 --older-than=60')
+    ->everyMinute()
+    ->withoutOverlapping();

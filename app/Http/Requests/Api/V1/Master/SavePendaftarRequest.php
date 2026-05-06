@@ -66,6 +66,7 @@ class SavePendaftarRequest extends FormRequest
             'pendidikan_ibu' => ['nullable', 'string', 'max:100'],
             'no_hp_ibu' => ['required', 'string', 'max:20'],
             'is_sdm_almultazam' => ['sometimes', 'boolean'],
+            'sdm_status' => ['nullable', Rule::in(['ya', 'tidak', 'lainnya'])],
             'sdm_unit_kerja' => ['nullable', 'required_if:is_sdm_almultazam,1', 'string', 'max:150'],
         ];
     }

@@ -23,9 +23,8 @@ class UpdateEraportRaportStatusRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'status' => ['required', Rule::in(['draft', 'validated', 'published'])],
+            'status' => ['required', Rule::in(['draft', 'draft_wali_kelas', 'submitted_wali_kelas', 'validated', 'published'])],
             'catatan_kepala_sekolah' => ['nullable', 'string'],
         ];
     }
 }
-

@@ -2,7 +2,7 @@ import * as React from "react"
 import * as SelectPrimitive from "@radix-ui/react-select"
 
 import { cn } from "@/lib/utils"
-import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
+import { ChevronDownIcon, CheckIcon, ChevronUpIcon, SearchIcon } from "lucide-react"
 
 function Select({
   ...props
@@ -62,29 +62,61 @@ function SelectContent({
   align = "start",
   side = "bottom",
   sideOffset = 6,
+  searchable = true,
+  searchPlaceholder = "Cari...",
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Content>) {
+}: React.ComponentProps<typeof SelectPrimitive.Content> & {
+  searchable?: boolean
+  searchPlaceholder?: string
+}) {
+  const [query, setQuery] = React.useState("")
+
+  const filteredChildren = React.useMemo(() => {
+    if (!searchable || query.trim() === "") {
+      return children
+    }
+
+    return filterSelectChildren(children, query)
+  }, [children, query, searchable])
+
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}
-        className={cn("relative z-50 max-h-(--radix-select-content-available-height) min-w-36 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", position ==="popper"&&"data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1", className )}
+        className={cn(
+          "relative z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-44 origin-(--radix-select-content-transform-origin) overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-800 shadow-xl ring-0 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          position === "popper" && "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
+          className
+        )}
         position={position}
         align={align}
         side={side}
         sideOffset={sideOffset}
         {...props}
       >
+        {searchable ? (
+          <div className="sticky top-0 z-20 border-b border-slate-200 bg-white p-2">
+            <div className="relative">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={searchPlaceholder}
+                className="h-8 w-full rounded-md border border-slate-200 bg-slate-50 py-1 pr-2 pl-7 text-xs outline-none transition focus:border-sky-400 focus:bg-white"
+              />
+            </div>
+          </div>
+        ) : null}
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
           data-position={position}
           className={cn(
-            "data-[position=popper]:h-(--radix-select-trigger-height) data-[position=popper]:w-full data-[position=popper]:min-w-(--radix-select-trigger-width)",
+            "max-h-80 overflow-y-auto data-[position=popper]:w-full data-[position=popper]:min-w-(--radix-select-trigger-width)",
             position === "popper" && ""
           )}
         >
-          {children}
+          {filteredChildren}
         </SelectPrimitive.Viewport>
         <SelectScrollDownButton />
       </SelectPrimitive.Content>
@@ -99,7 +131,7 @@ function SelectLabel({
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
-      className={cn("px-1.5 py-1 text-xs text-muted-foreground", className)}
+      className={cn("px-2 py-1.5 text-xs font-semibold tracking-wide text-slate-500 uppercase", className)}
       {...props}
     />
   )
@@ -114,7 +146,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        "relative mx-1 my-0.5 flex w-[calc(100%-0.5rem)] cursor-default items-center gap-1.5 rounded-md py-2 pr-8 pl-2 text-sm outline-hidden select-none focus:bg-sky-100 focus:text-sky-800 data-[state=checked]:bg-sky-50 data-[state=checked]:font-medium data-[state=checked]:text-sky-700 not-data-[variant=destructive]:focus:**:text-sky-800 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className
       )}
       {...props}
@@ -150,7 +182,7 @@ function SelectScrollUpButton({
     <SelectPrimitive.ScrollUpButton
       data-slot="select-scroll-up-button"
       className={cn(
-        "z-10 flex cursor-default items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4",
+        "z-10 flex cursor-default items-center justify-center bg-white py-1 text-slate-500 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -169,7 +201,7 @@ function SelectScrollDownButton({
     <SelectPrimitive.ScrollDownButton
       data-slot="select-scroll-down-button"
       className={cn(
-        "z-10 flex cursor-default items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4",
+        "z-10 flex cursor-default items-center justify-center bg-white py-1 text-slate-500 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -191,4 +223,66 @@ export {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
+}
+
+function extractNodeText(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node)
+  }
+
+  if (Array.isArray(node)) {
+    return node.map((item) => extractNodeText(item)).join(" ")
+  }
+
+  if (React.isValidElement(node)) {
+    return extractNodeText(node.props.children)
+  }
+
+  return ""
+}
+
+function filterSelectChildren(children: React.ReactNode, query: string): React.ReactNode {
+  const normalizedQuery = query.trim().toLowerCase()
+
+  return React.Children.map(children, (child) => {
+    if (!React.isValidElement(child)) {
+      return child
+    }
+
+    const childType = child.type as { displayName?: string; name?: string }
+    const typeName = childType.displayName ?? childType.name ?? ""
+
+    if (typeName.includes("SelectGroup")) {
+      const groupChildren = React.Children.toArray(child.props.children)
+      const labelNode = groupChildren.find((node) => {
+        if (!React.isValidElement(node)) return false
+        const nodeType = node.type as { displayName?: string; name?: string }
+        const nodeTypeName = nodeType.displayName ?? nodeType.name ?? ""
+        return nodeTypeName.includes("SelectLabel")
+      })
+
+      const nonLabelNodes = groupChildren.filter((node) => node !== labelNode)
+      const filteredOptions = nonLabelNodes
+        .map((node) => filterSelectChildren(node, query))
+        .filter((node) => node !== null)
+
+      if (filteredOptions.length === 0) {
+        return null
+      }
+
+      return React.cloneElement(child, undefined, [labelNode, ...filteredOptions])
+    }
+
+    if (typeName.includes("SelectItem")) {
+      const text = extractNodeText(child.props.children).toLowerCase()
+      return text.includes(normalizedQuery) ? child : null
+    }
+
+    if (child.props?.children) {
+      const filtered = filterSelectChildren(child.props.children, query)
+      return React.cloneElement(child, undefined, filtered)
+    }
+
+    return child
+  })
 }

@@ -1,6 +1,6 @@
 import { Head } from '@inertiajs/react';
 import { RefreshCw, Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,6 +39,7 @@ type MatrixCell = {
     id: number;
     nilai: number | null;
     catatan: string | null;
+    hapus?: boolean;
 };
 
 type ApiEnvelope<T> = {
@@ -138,7 +139,12 @@ function formatDateISO(value: Date): string {
     return `${year}-${month}-${day}`;
 }
 
+function dailyAssessmentsPath(teamSlug: string | null): string {
+    return teamSlug ? `/${teamSlug}/eraport/daily-assessments` : '/eraport/daily-assessments';
+}
+
 export default function EraportDailyAssessmentMatrix({ currentTeam }: Props) {
+    const teamSlug = currentTeam?.slug ?? null;
     const [tanggalPenilaian, setTanggalPenilaian] = useState<string>(formatDateISO(new Date()));
     const [kelasId, setKelasId] = useState<string>('');
     const [search, setSearch] = useState<string>('');
@@ -150,6 +156,8 @@ export default function EraportDailyAssessmentMatrix({ currentTeam }: Props) {
     const [studentLastPage, setStudentLastPage] = useState<number>(1);
     const [loading, setLoading] = useState<boolean>(false);
     const [saving, setSaving] = useState<boolean>(false);
+    const [readyToLoad, setReadyToLoad] = useState<boolean>(false);
+    const latestMatrixQueryRef = useRef<string>('');
 
     async function loadKelas(): Promise<void> {
         try {
@@ -170,8 +178,14 @@ export default function EraportDailyAssessmentMatrix({ currentTeam }: Props) {
             });
             if (kelasId) params.set('kelas_id', kelasId);
             if (search.trim() !== '') params.set('search', search.trim());
+            const queryKey = params.toString();
+            latestMatrixQueryRef.current = queryKey;
 
-            const result = await requestApi<MatrixPayload>(`/api/v1/eraport/daily-assessments/matrix?${params.toString()}`);
+            const result = await requestApi<MatrixPayload>(`/api/v1/eraport/daily-assessments/matrix?${queryKey}`);
+            if (latestMatrixQueryRef.current !== queryKey) {
+                return;
+            }
+
             setStudents(result.data.students);
             setIndikators(result.data.indikators);
             setValues(result.data.values ?? {});
@@ -203,18 +217,19 @@ export default function EraportDailyAssessmentMatrix({ currentTeam }: Props) {
         if (queryKelasId) {
             setKelasId(queryKelasId);
         }
+
+        setReadyToLoad(true);
     }, []);
 
     useEffect(() => {
-        void loadMatrix(1);
-    }, [tanggalPenilaian, kelasId]);
-
-    useEffect(() => {
+        if (!readyToLoad) {
+            return;
+        }
         const timeout = window.setTimeout(() => {
             void loadMatrix(1);
-        }, 350);
+        }, 250);
         return () => window.clearTimeout(timeout);
-    }, [search]);
+    }, [tanggalPenilaian, kelasId, search, readyToLoad]);
 
     const handleCellChange = (indikatorId: number, studentId: number, value: string): void => {
         const normalized = value === '' ? null : Number(value);
@@ -227,6 +242,7 @@ export default function EraportDailyAssessmentMatrix({ currentTeam }: Props) {
             row[String(studentId)] = {
                 ...current,
                 nilai: normalized,
+                hapus: normalized === null ? current.id > 0 : false,
             };
             next[String(indikatorId)] = row;
 
@@ -250,6 +266,7 @@ export default function EraportDailyAssessmentMatrix({ currentTeam }: Props) {
                     pendaftar_id: student.id,
                     nilai: values[String(indikator.id)]?.[String(student.id)]?.nilai ?? null,
                     catatan: values[String(indikator.id)]?.[String(student.id)]?.catatan ?? null,
+                    hapus: values[String(indikator.id)]?.[String(student.id)]?.hapus ?? false,
                 })),
             }));
 
@@ -268,7 +285,6 @@ export default function EraportDailyAssessmentMatrix({ currentTeam }: Props) {
             });
 
             toast.success('Nilai harian berhasil disimpan.');
-            void loadMatrix(studentPage);
         } catch (error) {
             toast.error(error instanceof Error ? error.message : 'Gagal menyimpan nilai harian.');
         } finally {
@@ -299,6 +315,16 @@ export default function EraportDailyAssessmentMatrix({ currentTeam }: Props) {
                             </p>
                         </div>
                         <div className="flex w-full flex-col overflow-hidden rounded-lg shadow-sm ring-1 ring-slate-200/70 sm:inline-flex sm:w-auto sm:flex-row sm:divide-x sm:divide-white/20">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="h-10 rounded-none border-0 bg-white px-4 text-slate-700 hover:bg-slate-50 sm:min-w-[120px]"
+                                onClick={() => {
+                                    window.location.href = dailyAssessmentsPath(teamSlug);
+                                }}
+                            >
+                                Kembali
+                            </Button>
                             <Button
                                 className="h-10 rounded-none border-0 bg-sky-600 px-4 text-white hover:bg-sky-700 sm:min-w-[180px]"
                                 onClick={() => void saveMatrix()}

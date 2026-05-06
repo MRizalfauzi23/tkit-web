@@ -196,9 +196,11 @@ export default function PrsDataAngketDetail(props: Props) {
                                                 <p className="font-medium text-slate-800">
                                                     {jawaban.pertanyaan_label ?? '-'}
                                                 </p>
-                                                <p className="text-xs text-slate-500">
-                                                    {jawaban.pertanyaan_kode ?? '-'} | {jawaban.tipe_pertanyaan ?? '-'}
-                                                </p>
+                                                {jawaban.pertanyaan_kode?.trim() ? (
+                                                    <p className="text-xs text-slate-500">
+                                                        {jawaban.pertanyaan_kode}
+                                                    </p>
+                                                ) : null}
                                             </td>
                                             <td className="px-3 py-3 text-slate-700">
                                                 {formatAnswerValue(jawaban.jawaban_value, jawaban.jawaban_json)}

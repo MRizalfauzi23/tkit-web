@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api\V1\Eraport;
 
 use App\Http\Controllers\Api\V1\ApiController;
+use App\Http\Requests\Api\V1\Eraport\PullClassroomRaportsRequest;
 use App\Http\Requests\Api\V1\Eraport\SaveEraportRaportRequest;
+use App\Http\Requests\Api\V1\Eraport\SubmitClassroomRaportsRequest;
 use App\Http\Requests\Api\V1\Eraport\SyncEraportRaportFromDailyAssessmentsRequest;
 use App\Http\Requests\Api\V1\Eraport\SyncEraportRaportDetailRequest;
 use App\Http\Requests\Api\V1\Eraport\UpdateEraportRaportStatusRequest;
@@ -107,6 +109,39 @@ class EraportRaportController extends ApiController
             $result['raport'],
             $result['meta'],
         );
+    }
+
+    /**
+     * Pull raport draft by classroom from daily assessments.
+     */
+    public function pullClassroom(PullClassroomRaportsRequest $request): JsonResponse
+    {
+        $payload = $request->validated();
+        $summary = $this->raportService->pullByClassroom(
+            (int) $payload['kelas_id'],
+            (int) $payload['tahun_ajaran_id'],
+            (string) $payload['start_month'],
+            (int) ($payload['months_count'] ?? 3),
+            (bool) ($payload['overwrite_narasi'] ?? false),
+        );
+
+        return $this->successResponse('Draft raport per kelas berhasil ditarik dari penilaian harian.', $summary);
+    }
+
+    /**
+     * Submit classroom raports as final from wali kelas.
+     */
+    public function submitClassroom(SubmitClassroomRaportsRequest $request): JsonResponse
+    {
+        $payload = $request->validated();
+        $summary = $this->raportService->submitClassroom(
+            (int) $payload['kelas_id'],
+            (int) $payload['tahun_ajaran_id'],
+            (string) $payload['start_month'],
+            (int) ($payload['months_count'] ?? 3),
+        );
+
+        return $this->successResponse('Raport per kelas berhasil disubmit final oleh wali kelas.', $summary);
     }
 
     /**

@@ -101,16 +101,31 @@ class PembayaranController extends ApiController
             ]);
         }
 
+        $paymentMode = (string) ($pendaftar->payment_mode ?? 'normal');
+        $sdmStatus = (string) ($pendaftar->sdm_status ?? 'tidak');
+
+        if ($sdmStatus === 'lainnya' && $paymentMode === 'normal') {
+            throw ValidationException::withMessages([
+                'payment_mode' => ['Nominal kebijakan untuk pendaftar kategori lainnya belum diatur admin. Silakan hubungi admin.'],
+            ]);
+        }
+
+        if ($paymentMode === 'kebijakan_cash') {
+            throw ValidationException::withMessages([
+                'payment_mode' => ['Pendaftar ini menggunakan kebijakan pembayaran cash. Silakan bayar langsung ke admin.'],
+            ]);
+        }
+
         $requestedJenisPembayaranKode = isset($validated['jenis_pembayaran_kode'])
             ? Str::upper(trim((string) $validated['jenis_pembayaran_kode']))
             : null;
 
-        [$jenisPembayaran, $biaya] = $this->resolveJenisPembayaranAndBiaya(
+        [$jenisPembayaran, $biaya, $manualNominal] = $this->resolveJenisPembayaranAndBiaya(
             $pendaftar,
             $requestedJenisPembayaranKode,
         );
 
-        if ($jenisPembayaran === null || $biaya === null) {
+        if ($jenisPembayaran === null || $biaya === null || $manualNominal === null) {
             throw ValidationException::withMessages([
                 'jenis_pembayaran_kode' => ['Belum ada jenis pembayaran aktif dengan konfigurasi biaya yang sesuai untuk pendaftar ini.'],
             ]);
@@ -121,12 +136,12 @@ class PembayaranController extends ApiController
         $snapPayload = [
             'transaction_details' => [
                 'order_id' => $orderId,
-                'gross_amount' => (int) round((float) $biaya->nominal),
+                'gross_amount' => (int) round($manualNominal),
             ],
             'item_details' => [
                 [
                     'id' => (string) $biaya->id,
-                    'price' => (int) round((float) $biaya->nominal),
+                    'price' => (int) round($manualNominal),
                     'quantity' => 1,
                     'name' => (string) $jenisPembayaran->nama,
                 ],
@@ -143,13 +158,13 @@ class PembayaranController extends ApiController
 
         $snap = $this->midtransService->createSnapTransaction($snapPayload);
 
-        $pembayaran = DB::transaction(function () use ($pendaftar, $biaya, $orderId, $snap, $snapPayload): PembayaranSeleksi {
+        $pembayaran = DB::transaction(function () use ($pendaftar, $biaya, $manualNominal, $orderId, $snap, $snapPayload): PembayaranSeleksi {
             /** @var PembayaranSeleksi $payment */
             $payment = PembayaranSeleksi::query()->create([
                 'pendaftar_id' => $pendaftar->id,
                 'biaya_id' => $biaya->id,
                 'kode_pembayaran' => $orderId,
-                'nominal_tagihan' => $biaya->nominal,
+                'nominal_tagihan' => $manualNominal,
                 'status_pembayaran' => 'pending',
                 'gateway_provider' => 'midtrans',
                 'gateway_order_id' => $orderId,
@@ -221,53 +236,56 @@ class PembayaranController extends ApiController
             ]);
         }
 
-        $mappedStatus = $this->midtransService->mapStatus(
-            (string) ($payload['transaction_status'] ?? ''),
-            isset($payload['fraud_status']) ? (string) $payload['fraud_status'] : null,
-        );
-
-        $previousPaymentStatus = (string) $payment->status_pembayaran;
-        $previousPendaftarStatus = (string) ($payment->pendaftar?->status_pembayaran ?? 'belum_bayar');
-
-        DB::transaction(function () use ($payment, $payload, $mappedStatus): void {
-            $grossAmount = isset($payload['gross_amount']) ? (float) $payload['gross_amount'] : null;
-            $transactionStatus = (string) ($payload['transaction_status'] ?? '');
-            $paymentType = (string) ($payload['payment_type'] ?? '');
-
-            $payment->update([
-                'status_pembayaran' => $mappedStatus['payment_status'],
-                'nominal_bayar' => $grossAmount !== null ? $grossAmount : $payment->nominal_bayar,
-                'metode_pembayaran' => $paymentType !== '' ? $paymentType : $payment->metode_pembayaran,
-                'tanggal_bayar' => in_array($mappedStatus['payment_status'], ['lunas', 'menunggu_verifikasi'], true)
-                    ? ($payment->tanggal_bayar ?? now()->toDateString())
-                    : $payment->tanggal_bayar,
-                'gateway_provider' => 'midtrans',
-                'gateway_order_id' => (string) ($payload['order_id'] ?? $payment->gateway_order_id),
-                'gateway_transaction_id' => (string) ($payload['transaction_id'] ?? $payment->gateway_transaction_id),
-                'gateway_transaction_status' => $transactionStatus !== ''
-                    ? $transactionStatus
-                    : $payment->gateway_transaction_status,
-                'gateway_last_payload' => $payload,
-            ]);
-
-            $payment->pendaftar()->update([
-                'status_pembayaran' => $mappedStatus['pendaftar_status'],
-            ]);
-        });
-
-        $payment->refresh();
-        $payment->loadMissing(['pendaftar:id,nomor_pendaftaran,nama_lengkap,status_pembayaran']);
-        $this->dispatchAdminPaymentSuccessNotification(
-            $payment,
-            $mappedStatus['payment_status'],
-            $mappedStatus['pendaftar_status'],
-            $previousPaymentStatus,
-            $previousPendaftarStatus,
-        );
+        $syncResult = $this->syncPaymentFromMidtransPayload($payment, $payload);
 
         return $this->successResponse('Notifikasi Midtrans berhasil diproses.', [
             'order_id' => $orderId,
-            'status' => $mappedStatus,
+            'status' => $syncResult['status'],
+        ]);
+    }
+
+    /**
+     * Sinkronkan status pembayaran Midtrans secara manual tanpa webhook.
+     */
+    public function syncMidtransStatus(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'order_id' => ['required', 'string', 'max:100'],
+        ]);
+
+        $orderId = trim((string) $validated['order_id']);
+        /** @var PembayaranSeleksi|null $payment */
+        $payment = PembayaranSeleksi::query()
+            ->with('pendaftar:id,user_id,nomor_pendaftaran,nama_lengkap,status_pembayaran')
+            ->where('gateway_order_id', $orderId)
+            ->orWhere('kode_pembayaran', $orderId)
+            ->first();
+
+        if ($payment === null) {
+            throw ValidationException::withMessages([
+                'order_id' => ['Order pembayaran tidak ditemukan.'],
+            ]);
+        }
+
+        $user = $request->user();
+        if (($user?->role ?? null) === 'pendaftar') {
+            $ownerUserId = (int) ($payment->pendaftar?->user_id ?? 0);
+            abort_if($ownerUserId < 1 || $ownerUserId !== (int) $user->id, 403);
+        }
+
+        $midtransPayload = $this->midtransService->getTransactionStatus((string) $payment->gateway_order_id);
+        $syncResult = $this->syncPaymentFromMidtransPayload($payment, $midtransPayload);
+
+        return $this->successResponse('Status pembayaran berhasil disinkronkan.', [
+            'order_id' => $payment->gateway_order_id,
+            'status' => $syncResult['status'],
+            'payment' => [
+                'id' => $payment->id,
+                'status_pembayaran' => $payment->status_pembayaran,
+                'gateway_transaction_status' => $payment->gateway_transaction_status,
+                'nominal_bayar' => $payment->nominal_bayar !== null ? (float) $payment->nominal_bayar : null,
+                'tanggal_bayar' => $payment->tanggal_bayar?->toDateString(),
+            ],
         ]);
     }
 
@@ -282,21 +300,33 @@ class PembayaranController extends ApiController
     }
 
     /**
-     * @return array{0: ?JenisPembayaran, 1: ?Biaya}
+     * @return array{0: ?JenisPembayaran, 1: ?Biaya, 2: ?float}
      */
     private function resolveJenisPembayaranAndBiaya(Pendaftar $pendaftar, ?string $requestedKode): array
     {
         $candidates = $this->loadJenisPembayaranCandidates($requestedKode);
+        $paymentMode = (string) ($pendaftar->payment_mode ?? 'normal');
+        $manualNominal = $pendaftar->biaya_kebijakan_nominal !== null
+            ? (float) $pendaftar->biaya_kebijakan_nominal
+            : null;
 
         foreach ($candidates as $candidate) {
             $candidateBiaya = $this->biayaResolverService->resolveForPendaftar($pendaftar, $candidate->id);
 
             if ($candidateBiaya !== null) {
-                return [$candidate, $candidateBiaya];
+                if ($paymentMode === 'kebijakan_midtrans_manual') {
+                    if ($manualNominal === null || $manualNominal <= 0) {
+                        return [null, null, null];
+                    }
+
+                    return [$candidate, $candidateBiaya, $manualNominal];
+                }
+
+                return [$candidate, $candidateBiaya, (float) $candidateBiaya->nominal];
             }
         }
 
-        return [null, null];
+        return [null, null, null];
     }
 
     /**
@@ -366,5 +396,60 @@ class PembayaranController extends ApiController
                 'url' => '/',
             ],
         );
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{status: array{payment_status: string, pendaftar_status: string}}
+     */
+    private function syncPaymentFromMidtransPayload(PembayaranSeleksi $payment, array $payload): array
+    {
+        $mappedStatus = $this->midtransService->mapStatus(
+            (string) ($payload['transaction_status'] ?? ''),
+            isset($payload['fraud_status']) ? (string) $payload['fraud_status'] : null,
+        );
+
+        $previousPaymentStatus = (string) $payment->status_pembayaran;
+        $previousPendaftarStatus = (string) ($payment->pendaftar?->status_pembayaran ?? 'belum_bayar');
+
+        DB::transaction(function () use ($payment, $payload, $mappedStatus): void {
+            $grossAmount = isset($payload['gross_amount']) ? (float) $payload['gross_amount'] : null;
+            $transactionStatus = (string) ($payload['transaction_status'] ?? '');
+            $paymentType = (string) ($payload['payment_type'] ?? '');
+
+            $payment->update([
+                'status_pembayaran' => $mappedStatus['payment_status'],
+                'nominal_bayar' => $grossAmount !== null ? $grossAmount : $payment->nominal_bayar,
+                'metode_pembayaran' => $paymentType !== '' ? $paymentType : $payment->metode_pembayaran,
+                'tanggal_bayar' => in_array($mappedStatus['payment_status'], ['lunas', 'menunggu_verifikasi'], true)
+                    ? ($payment->tanggal_bayar ?? now()->toDateString())
+                    : $payment->tanggal_bayar,
+                'gateway_provider' => 'midtrans',
+                'gateway_order_id' => (string) ($payload['order_id'] ?? $payment->gateway_order_id),
+                'gateway_transaction_id' => (string) ($payload['transaction_id'] ?? $payment->gateway_transaction_id),
+                'gateway_transaction_status' => $transactionStatus !== ''
+                    ? $transactionStatus
+                    : $payment->gateway_transaction_status,
+                'gateway_last_payload' => $payload,
+            ]);
+
+            $payment->pendaftar()->update([
+                'status_pembayaran' => $mappedStatus['pendaftar_status'],
+            ]);
+        });
+
+        $payment->refresh();
+        $payment->loadMissing(['pendaftar:id,nomor_pendaftaran,nama_lengkap,status_pembayaran']);
+        $this->dispatchAdminPaymentSuccessNotification(
+            $payment,
+            $mappedStatus['payment_status'],
+            $mappedStatus['pendaftar_status'],
+            $previousPaymentStatus,
+            $previousPendaftarStatus,
+        );
+
+        return [
+            'status' => $mappedStatus,
+        ];
     }
 }

@@ -37,7 +37,7 @@ class UserController extends ApiController
 
     public function show(User $user): JsonResponse
     {
-        return $this->successResponse('Detail user berhasil diambil.', $user->load('teams:id,name,slug'));
+        return $this->successResponse('Detail user berhasil diambil.', $user->load(['teams:id,name,slug', 'roles:id,name,slug']));
     }
 
     public function update(SaveUserRequest $request, User $user): JsonResponse

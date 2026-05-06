@@ -3,6 +3,7 @@
 namespace App\Services\Master;
 
 use App\Enums\TeamRole;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
@@ -13,7 +14,7 @@ class UserService
     public function paginate(int $perPage = 10, ?User $actor = null): LengthAwarePaginator
     {
         $query = User::query()
-            ->with('teams:id,name,slug')
+            ->with(['teams:id,name,slug', 'roles:id,name,slug'])
             ->orderByDesc('id');
 
         $currentTeamId = (int) ($actor?->current_team_id ?? 0);
@@ -28,34 +29,45 @@ class UserService
     public function create(array $payload, ?User $actor = null): User
     {
         $teamIds = $this->resolveTeamIdsForCreate($payload, $actor);
+        $roleIds = $this->normalizeRoleIds($payload['role_ids'] ?? []);
         unset($payload['team_ids']);
+        unset($payload['role_ids']);
 
-        return DB::transaction(function () use ($payload, $teamIds): User {
+        return DB::transaction(function () use ($payload, $teamIds, $roleIds): User {
             $user = User::create($payload);
+            $this->syncRoles($user, $roleIds);
             $this->syncTeams($user, $teamIds);
 
-            return $user->refresh()->load('teams:id,name,slug');
+            return $user->refresh()->load(['teams:id,name,slug', 'roles:id,name,slug']);
         });
     }
 
     public function update(User $user, array $payload, ?User $actor = null): User
     {
         $teamIds = $this->resolveTeamIdsForUpdate($payload, $actor);
+        $roleIds = array_key_exists('role_ids', $payload)
+            ? $this->normalizeRoleIds($payload['role_ids'] ?? [])
+            : null;
         unset($payload['team_ids']);
+        unset($payload['role_ids']);
 
         if (!array_key_exists('password', $payload) || trim((string) $payload['password']) === '') {
             unset($payload['password']);
         }
 
-        DB::transaction(function () use ($user, $payload, $teamIds): void {
+        DB::transaction(function () use ($user, $payload, $teamIds, $roleIds): void {
             $user->update($payload);
+
+            if (is_array($roleIds)) {
+                $this->syncRoles($user, $roleIds);
+            }
 
             if (is_array($teamIds)) {
                 $this->syncTeams($user, $teamIds);
             }
         });
 
-        return $user->refresh()->load('teams:id,name,slug');
+        return $user->refresh()->load(['teams:id,name,slug', 'roles:id,name,slug']);
     }
 
     public function delete(User $user): void
@@ -75,6 +87,39 @@ class UserService
             ->unique()
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  mixed  $roleIds
+     * @return array<int, int>
+     */
+    protected function normalizeRoleIds(mixed $roleIds): array
+    {
+        return collect(Arr::wrap($roleIds))
+            ->map(fn ($id) => is_numeric($id) ? (int) $id : null)
+            ->filter(fn ($id) => is_int($id) && $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, int>  $roleIds
+     */
+    protected function syncRoles(User $user, array $roleIds): void
+    {
+        $user->roles()->sync($roleIds);
+
+        $slugById = Role::query()
+            ->whereIn('id', $roleIds)
+            ->pluck('slug', 'id');
+        $primaryRoleSlug = collect($roleIds)
+            ->map(fn (int $id) => $slugById->get($id))
+            ->first(fn ($slug) => is_string($slug) && $slug !== '');
+
+        if (is_string($primaryRoleSlug) && $primaryRoleSlug !== '') {
+            $user->update(['role' => $primaryRoleSlug]);
+        }
     }
 
     /**
@@ -119,7 +164,14 @@ class UserService
             return $actor->current_team_id ? [(int) $actor->current_team_id] : [];
         }
 
-        return $this->normalizeTeamIds($payload['team_ids'] ?? []);
+        $teamIds = $this->normalizeTeamIds($payload['team_ids'] ?? []);
+        if ($teamIds !== []) {
+            return $teamIds;
+        }
+
+        return ($actor?->current_team_id ?? 0) > 0
+            ? [(int) $actor->current_team_id]
+            : [];
     }
 
     /**

@@ -83,11 +83,21 @@ Route::prefix('v1/master')->middleware(['auth:sanctum', 'token.idle', 'team.cont
         ->parameters(['website-galleries' => 'website_gallery']);
     Route::patch('pendaftars/{pendaftar}/status-pembayaran', [PendaftarController::class, 'updatePaymentStatus']);
     Route::patch('pendaftars/{pendaftar}/status-seleksi', [PendaftarController::class, 'updateSelectionStatus']);
+    Route::patch('pendaftars/{pendaftar}/student-role', [PendaftarController::class, 'updateStudentRole']);
+    Route::patch('pendaftars/{pendaftar}/kebijakan-biaya', [PendaftarController::class, 'updateBiayaKebijakan']);
+    Route::get('siswas', [PendaftarController::class, 'students']);
     Route::apiResource('pendaftars', PendaftarController::class)->parameters(['pendaftars' => 'pendaftar']);
-    Route::apiResource('roles', RoleController::class)->parameters(['roles' => 'role']);
-    Route::apiResource('permissions', PermissionController::class)->parameters(['permissions' => 'permission']);
-    Route::get('users/teams', [UserController::class, 'teams']);
-    Route::apiResource('users', UserController::class)->parameters(['users' => 'user']);
+    Route::apiResource('roles', RoleController::class)
+        ->middleware('permission:access.roles.manage')
+        ->parameters(['roles' => 'role']);
+    Route::apiResource('permissions', PermissionController::class)
+        ->middleware('permission:access.permissions.manage')
+        ->parameters(['permissions' => 'permission']);
+    Route::get('users/teams', [UserController::class, 'teams'])
+        ->middleware('permission:access.users.manage');
+    Route::apiResource('users', UserController::class)
+        ->middleware('permission:access.users.manage')
+        ->parameters(['users' => 'user']);
 });
 
 Route::prefix('v1/master/angket')->middleware(['auth:sanctum', 'token.idle', 'team.context'])->group(function (): void {
@@ -110,6 +120,7 @@ Route::prefix('v1/ppdb')->group(function (): void {
         Route::post('angket/submit', [AngketController::class, 'submit']);
         Route::get('payments/history', [PembayaranController::class, 'history']);
         Route::post('payments/midtrans/snap', [PembayaranController::class, 'createMidtransSnapTransaction']);
+        Route::post('payments/midtrans/sync-status', [PembayaranController::class, 'syncMidtransStatus']);
     });
 });
 
@@ -145,6 +156,10 @@ Route::prefix('v1/eraport')->middleware(['auth:sanctum', 'token.idle', 'team.con
     Route::put('raports/{eraport_raport}/details', [EraportRaportController::class, 'syncDetails'])
         ->middleware('permission:eraport.raport.manage');
     Route::post('raports/{eraport_raport}/sync-from-daily-assessments', [EraportRaportController::class, 'syncFromDailyAssessments'])
+        ->middleware('permission:eraport.raport.manage');
+    Route::post('raports/classroom/pull', [EraportRaportController::class, 'pullClassroom'])
+        ->middleware('permission:eraport.raport.manage');
+    Route::post('raports/classroom/submit', [EraportRaportController::class, 'submitClassroom'])
         ->middleware('permission:eraport.raport.manage');
     Route::patch('raports/{eraport_raport}/status', [EraportRaportController::class, 'updateStatus'])
         ->middleware('permission:eraport.raport.manage|eraport.raport.validate|eraport.raport.publish');

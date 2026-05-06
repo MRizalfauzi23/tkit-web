@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Concerns\BelongsToCurrentTeam;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,7 +10,7 @@ use App\Models\Rombel;
 
 class Pendaftar extends Model
 {
-    use BelongsToCurrentTeam, HasFactory;
+    use HasFactory;
 
     protected $fillable = [
         'user_id',
@@ -25,6 +24,11 @@ class Pendaftar extends Model
         'jalur_pendaftaran',
         'status_seleksi',
         'status_pembayaran',
+        'payment_mode',
+        'biaya_kebijakan_nominal',
+        'biaya_kebijakan_catatan',
+        'biaya_kebijakan_set_by',
+        'biaya_kebijakan_set_at',
         'nama_lengkap',
         'nama_panggilan',
         'hobi',
@@ -61,6 +65,7 @@ class Pendaftar extends Model
         'prs_follow_up_note',
         'prs_follow_up_updated_at',
         'is_sdm_almultazam',
+        'sdm_status',
         'sdm_unit_kerja',
     ];
 
@@ -73,6 +78,9 @@ class Pendaftar extends Model
             'rombel_id' => 'integer',
             'prs_follow_up_updated_at' => 'datetime',
             'is_sdm_almultazam' => 'boolean',
+            'biaya_kebijakan_nominal' => 'decimal:2',
+            'biaya_kebijakan_set_by' => 'integer',
+            'biaya_kebijakan_set_at' => 'datetime',
         ];
     }
 
@@ -131,5 +139,3 @@ class Pendaftar extends Model
         return $this->hasMany(EraportObservasi::class);
     }
 }
-
-

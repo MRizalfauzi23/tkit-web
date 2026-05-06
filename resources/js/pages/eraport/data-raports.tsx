@@ -74,7 +74,7 @@ type RaportItem = {
     tahun_ajaran_id: number;
     kelas_id: number | null;
     semester: number;
-    status: 'draft' | 'validated' | 'published';
+    status: 'draft' | 'draft_wali_kelas' | 'submitted_wali_kelas' | 'validated' | 'published';
     catatan_wali_kelas: string | null;
     catatan_kepala_sekolah: string | null;
     berat_badan?: number | string | null;
@@ -97,6 +97,11 @@ type RaportItem = {
     } | null;
     details_count?: number;
     details?: RaportDetail[];
+    sync_start_month?: string | null;
+    sync_months_count?: number | null;
+    sync_period_start_date?: string | null;
+    sync_period_end_date?: string | null;
+    synced_from_daily_at?: string | null;
 };
 
 type DetailFormRow = {
@@ -263,13 +268,48 @@ function toNullableDecimal(value: string): number | null {
 function statusTone(status: RaportItem['status']): string {
     if (status === 'published') return 'border-emerald-200 bg-emerald-50 text-emerald-700';
     if (status === 'validated') return 'border-sky-200 bg-sky-50 text-sky-700';
+    if (status === 'submitted_wali_kelas') return 'border-indigo-200 bg-indigo-50 text-indigo-700';
+    if (status === 'draft_wali_kelas') return 'border-orange-200 bg-orange-50 text-orange-700';
     return 'border-amber-200 bg-amber-50 text-amber-700';
 }
 
 function statusLabel(status: RaportItem['status']): string {
     if (status === 'published') return 'Published';
     if (status === 'validated') return 'Validated';
+    if (status === 'submitted_wali_kelas') return 'Submitted Wali Kelas';
+    if (status === 'draft_wali_kelas') return 'Draft Wali Kelas';
     return 'Draft';
+}
+
+function formatSyncPeriodLabel(item: RaportItem): string {
+    const monthsCount = Number(item.sync_months_count ?? 0);
+    if (!Number.isFinite(monthsCount) || monthsCount <= 0) {
+        return 'Manual';
+    }
+
+    if (monthsCount === 1) {
+        return 'Bulanan (1 bulan)';
+    }
+
+    if (monthsCount === 3) {
+        return 'Triwulan (3 bulan)';
+    }
+
+    return `${monthsCount} bulan`;
+}
+
+function formatDateLocale(dateString: string | null | undefined): string {
+    if (!dateString) return '-';
+    try {
+        const date = new Date(dateString);
+        if (Number.isNaN(date.getTime())) return '-';
+        return date.toLocaleDateString('id-ID', {
+            month: 'long',
+            year: 'numeric',
+        });
+    } catch {
+        return '-';
+    }
 }
 
 function currentMonthValue(): string {
@@ -303,7 +343,13 @@ export default function EraportDataRaports({ currentTeam }: Props) {
     const [indikatorOptions, setIndikatorOptions] = useState<LookupOption[]>([]);
     const [skalaRanges, setSkalaRanges] = useState<SkalaRange[]>([]);
     const [syncStartMonth, setSyncStartMonth] = useState<string>(currentMonthValue());
+    const [syncMonthsCount, setSyncMonthsCount] = useState<string>('3');
     const [syncingFromDaily, setSyncingFromDaily] = useState(false);
+    const [classroomKelasId, setClassroomKelasId] = useState<string>('');
+    const [classroomTahunAjaranId, setClassroomTahunAjaranId] = useState<string>('');
+    const [classroomStartMonth, setClassroomStartMonth] = useState<string>(currentMonthValue());
+    const [classroomMonthsCount, setClassroomMonthsCount] = useState<string>('3');
+    const [classroomProcessing, setClassroomProcessing] = useState(false);
 
     const isEditing = editingId !== null;
 
@@ -398,6 +444,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
     function handleCreate(): void {
         resetForm();
         setSyncStartMonth(currentMonthValue());
+        setSyncMonthsCount('3');
         setIsFormDialogOpen(true);
     }
 
@@ -431,6 +478,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
             setEditingId(result.data.id);
             setForm(mapRaportToForm(result.data));
             setSyncStartMonth(currentMonthValue());
+            setSyncMonthsCount('3');
             setIsFormDialogOpen(true);
         } catch (error) {
             toast.error(error instanceof Error ? error.message : 'Gagal memuat detail raport.');
@@ -476,18 +524,21 @@ export default function EraportDataRaports({ currentTeam }: Props) {
         setSyncingFromDaily(true);
 
         try {
+            const monthsCount = Number.parseInt(syncMonthsCount, 10);
+            const normalizedMonthsCount = Number.isFinite(monthsCount) && monthsCount >= 1 ? monthsCount : 3;
             const result = await requestApi<RaportItem>(`/api/v1/eraport/raports/${editingId}/sync-from-daily-assessments`, {
                 method: 'POST',
                 body: JSON.stringify({
                     start_month: syncStartMonth,
-                    months_count: 3,
+                    months_count: normalizedMonthsCount,
                     overwrite_narasi: false,
                 }),
             });
 
             setForm(mapRaportToForm(result.data));
             const indicatorsSynced = Number(result.meta.indicators_synced ?? 0);
-            toast.success(`Sinkronisasi selesai. ${indicatorsSynced} indikator diperbarui dari nilai harian.`);
+            const periodLabel = normalizedMonthsCount === 1 ? 'bulanan' : `${normalizedMonthsCount} bulan`;
+            toast.success(`Sinkronisasi ${periodLabel} selesai. ${indicatorsSynced} indikator diperbarui dari nilai harian.`);
         } catch (error) {
             toast.error(error instanceof Error ? error.message : 'Gagal sinkron nilai harian ke raport.');
         } finally {
@@ -596,6 +647,63 @@ export default function EraportDataRaports({ currentTeam }: Props) {
         }
     }
 
+    async function handlePullClassroomRaports(): Promise<void> {
+        if (!classroomKelasId || !classroomTahunAjaranId || !classroomStartMonth) {
+            toast.error('Lengkapi kelas, tahun ajaran, dan bulan awal terlebih dahulu.');
+            return;
+        }
+
+        setClassroomProcessing(true);
+        try {
+            const result = await requestApi<{ updated: number; created: number; students_total: number }>('/api/v1/eraport/raports/classroom/pull', {
+                method: 'POST',
+                body: JSON.stringify({
+                    kelas_id: Number(classroomKelasId),
+                    tahun_ajaran_id: Number(classroomTahunAjaranId),
+                    start_month: classroomStartMonth,
+                    months_count: Number(classroomMonthsCount),
+                    overwrite_narasi: false,
+                }),
+            });
+
+            toast.success(
+                `${result.message} ${Number(result.data.created ?? 0)} dibuat, ${Number(result.data.updated ?? 0)} diperbarui.`,
+            );
+            await loadRaports(1);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Gagal tarik draft raport per kelas.');
+        } finally {
+            setClassroomProcessing(false);
+        }
+    }
+
+    async function handleSubmitClassroomRaports(): Promise<void> {
+        if (!classroomKelasId || !classroomTahunAjaranId || !classroomStartMonth) {
+            toast.error('Lengkapi kelas, tahun ajaran, dan bulan awal terlebih dahulu.');
+            return;
+        }
+
+        setClassroomProcessing(true);
+        try {
+            const result = await requestApi<{ submitted: number }>('/api/v1/eraport/raports/classroom/submit', {
+                method: 'POST',
+                body: JSON.stringify({
+                    kelas_id: Number(classroomKelasId),
+                    tahun_ajaran_id: Number(classroomTahunAjaranId),
+                    start_month: classroomStartMonth,
+                    months_count: Number(classroomMonthsCount),
+                }),
+            });
+
+            toast.success(`${result.message} ${Number(result.data.submitted ?? 0)} raport disubmit.`);
+            await loadRaports(1);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Gagal submit final raport per kelas.');
+        } finally {
+            setClassroomProcessing(false);
+        }
+    }
+
     function statusActionLabel(status: 'draft' | 'validated' | 'published'): string {
         if (status === 'draft') return 'kembalikan ke Draft';
         if (status === 'validated') return 'ubah ke Validated';
@@ -621,92 +729,150 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                         </Button>
                     </div>
 
-                    <div className="mt-5 flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3">
-                        <Search className="h-4 w-4 text-slate-400" />
-                        <Input
-                            value={searchInput}
-                            onChange={(event) => setSearchInput(event.target.value)}
-                            placeholder="Cari siswa, tahun ajaran, kelas, status..."
-                            className="h-10 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
-                        />
-                    </div>
+                    <div className="mt-5 grid grid-cols-1 gap-2 xl:grid-cols-12">
+                        <div className="xl:col-span-5">
+                            <div className="flex h-11 w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3">
+                                <Search className="h-4 w-4 text-slate-400" />
+                                <Input
+                                    value={searchInput}
+                                    onChange={(event) => setSearchInput(event.target.value)}
+                                    placeholder="Cari siswa, tahun ajaran, kelas, status..."
+                                    className="h-10 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+                                />
+                            </div>
+                        </div>
 
-                    <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
-                        <Select
-                            value={filters.tahun_ajaran_id || '__empty__'}
-                            onValueChange={(value) =>
-                                setFilters((prev) => ({
-                                    ...prev,
-                                    tahun_ajaran_id: value === '__empty__' ? '' : value,
-                                }))
-                            }
-                        >
-                            <SelectTrigger className="h-11 w-full text-base">
-                                <SelectValue placeholder="Filter Tahun Ajaran" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="__empty__">Semua Tahun Ajaran</SelectItem>
-                                {tahunAjaranOptions.map((item) => (
-                                    <SelectItem key={item.id} value={String(item.id)}>
-                                        {item.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-
-                        <Select
-                            value={filters.kelas_id || '__empty__'}
-                            onValueChange={(value) =>
-                                setFilters((prev) => ({
-                                    ...prev,
-                                    kelas_id: value === '__empty__' ? '' : value,
-                                }))
-                            }
-                        >
-                            <SelectTrigger className="h-11 w-full text-base">
-                                <SelectValue placeholder="Filter Kelas" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="__empty__">Semua Kelas</SelectItem>
-                                {kelasOptions.map((item) => (
-                                    <SelectItem key={item.id} value={String(item.id)}>
-                                        {item.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-
-                        <div className="flex gap-2">
+                        <div className="xl:col-span-3">
                             <Select
-                                value={filters.status || '__empty__'}
+                                value={filters.tahun_ajaran_id || '__empty__'}
                                 onValueChange={(value) =>
                                     setFilters((prev) => ({
                                         ...prev,
-                                        status: value === '__empty__' ? '' : value,
+                                        tahun_ajaran_id: value === '__empty__' ? '' : value,
                                     }))
                                 }
                             >
                                 <SelectTrigger className="h-11 w-full text-base">
-                                    <SelectValue placeholder="Filter Status" />
+                                    <SelectValue placeholder="Filter Tahun Ajaran" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="__empty__">Semua Status</SelectItem>
-                                    <SelectItem value="draft">Draft</SelectItem>
-                                    <SelectItem value="validated">Validated</SelectItem>
-                                    <SelectItem value="published">Published</SelectItem>
+                                    <SelectItem value="__empty__">Semua Tahun Ajaran</SelectItem>
+                                    {tahunAjaranOptions.map((item) => (
+                                        <SelectItem key={item.id} value={String(item.id)}>
+                                            {item.label}
+                                        </SelectItem>
+                                    ))}
                                 </SelectContent>
                             </Select>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="h-11 shrink-0"
-                                onClick={() => {
-                                    setSearchInput('');
-                                    setFilters(defaultFilters);
-                                }}
+                        </div>
+
+                        <div className="xl:col-span-2">
+                            <Select
+                                value={filters.kelas_id || '__empty__'}
+                                onValueChange={(value) =>
+                                    setFilters((prev) => ({
+                                        ...prev,
+                                        kelas_id: value === '__empty__' ? '' : value,
+                                    }))
+                                }
                             >
-                                <RotateCcw className="h-4 w-4" />
-                            </Button>
+                                <SelectTrigger className="h-11 w-full text-base">
+                                    <SelectValue placeholder="Semua Kelas" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="__empty__">Semua Kelas</SelectItem>
+                                    {kelasOptions.map((item) => (
+                                        <SelectItem key={item.id} value={String(item.id)}>
+                                            {item.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        <div className="xl:col-span-2">
+                            <div className="flex gap-2">
+                                <Select
+                                    value={filters.status || '__empty__'}
+                                    onValueChange={(value) =>
+                                        setFilters((prev) => ({
+                                            ...prev,
+                                            status: value === '__empty__' ? '' : value,
+                                        }))
+                                    }
+                                >
+                                    <SelectTrigger className="h-11 w-full text-base">
+                                        <SelectValue placeholder="Filter Status" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="__empty__">Semua Status</SelectItem>
+                                        <SelectItem value="draft">Draft</SelectItem>
+                                        <SelectItem value="validated">Validated</SelectItem>
+                                        <SelectItem value="published">Published</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="h-11 shrink-0"
+                                    onClick={() => {
+                                        setSearchInput('');
+                                        setFilters(defaultFilters);
+                                    }}
+                                >
+                                    <RotateCcw className="h-4 w-4" />
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <p className="text-sm font-semibold text-slate-800">Workflow Per Kelas</p>
+                        <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-5">
+                            <Select value={classroomKelasId || '__empty__'} onValueChange={(value) => setClassroomKelasId(value === '__empty__' ? '' : value)}>
+                                <SelectTrigger className="h-10 w-full">
+                                    <SelectValue placeholder="Pilih kelas" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="__empty__">Pilih kelas</SelectItem>
+                                    {kelasOptions.map((item) => (
+                                        <SelectItem key={item.id} value={String(item.id)}>
+                                            {item.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <Select value={classroomTahunAjaranId || '__empty__'} onValueChange={(value) => setClassroomTahunAjaranId(value === '__empty__' ? '' : value)}>
+                                <SelectTrigger className="h-10 w-full">
+                                    <SelectValue placeholder="Tahun ajaran" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="__empty__">Tahun ajaran</SelectItem>
+                                    {tahunAjaranOptions.map((item) => (
+                                        <SelectItem key={item.id} value={String(item.id)}>
+                                            {item.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <Input type="month" value={classroomStartMonth} onChange={(event) => setClassroomStartMonth(event.target.value)} className="h-10 w-full" />
+                            <Select value={classroomMonthsCount} onValueChange={setClassroomMonthsCount}>
+                                <SelectTrigger className="h-10 w-full">
+                                    <SelectValue placeholder="Periode" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="1">Bulanan</SelectItem>
+                                    <SelectItem value="3">Triwulan</SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <div className="grid grid-cols-2 gap-2">
+                                <Button type="button" variant="outline" className="h-10" disabled={classroomProcessing} onClick={() => void handlePullClassroomRaports()}>
+                                    Tarik
+                                </Button>
+                                <Button type="button" className="h-10 bg-sky-600 text-white hover:bg-sky-700" disabled={classroomProcessing} onClick={() => void handleSubmitClassroomRaports()}>
+                                    Submit
+                                </Button>
+                            </div>
                         </div>
                     </div>
 
@@ -745,11 +911,16 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                                                     {item.pendaftar?.nomor_pendaftaran ?? '-'}
                                                 </p>
                                             </td>
-                                            <td className="px-3 py-3 text-slate-700">
+<td className="px-3 py-3 text-slate-700">
                                                 <p>{item.tahun_ajaran?.nama ?? '-'}</p>
                                                 <p className="text-xs text-slate-500">
                                                     {item.kelas?.nama ?? 'Tanpa kelas'}
                                                 </p>
+                                                {item.sync_period_start_date && item.sync_period_end_date && (
+                                                    <p className="mt-1 text-xs text-sky-700">
+                                                        {formatSyncPeriodLabel(item)}: {formatDateLocale(item.sync_period_start_date)} s/d {formatDateLocale(item.sync_period_end_date)}
+                                                    </p>
+                                                )}
                                             </td>
                                             <td className="px-3 py-3">
                                                 <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${statusTone(item.status)}`}>
@@ -1053,6 +1224,15 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                                                 onChange={(event) => setSyncStartMonth(event.target.value)}
                                                 className="h-9 w-44"
                                             />
+                                            <Select value={syncMonthsCount} onValueChange={setSyncMonthsCount}>
+                                                <SelectTrigger className="h-9 w-44">
+                                                    <SelectValue placeholder="Pilih periode sinkron" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="1">Bulanan (1 bulan)</SelectItem>
+                                                    <SelectItem value="3">Triwulan (3 bulan)</SelectItem>
+                                                </SelectContent>
+                                            </Select>
                                             <Button
                                                 type="button"
                                                 variant="outline"
@@ -1060,7 +1240,7 @@ export default function EraportDataRaports({ currentTeam }: Props) {
                                                 disabled={syncingFromDaily || submitting}
                                                 onClick={() => void syncDetailsFromDailyAssessments()}
                                             >
-                                                Tarik Nilai 3 Bulan
+                                                {syncMonthsCount === '1' ? 'Tarik Nilai Bulanan' : 'Tarik Nilai Triwulan'}
                                             </Button>
                                         </>
                                     )}

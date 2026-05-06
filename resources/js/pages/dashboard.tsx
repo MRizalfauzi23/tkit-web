@@ -6,6 +6,16 @@ import {
     UsersRound,
 } from 'lucide-react';
 import { dashboard } from '@/routes';
+import {
+    Area,
+    CartesianGrid,
+    Line,
+    LineChart,
+    ResponsiveContainer,
+    Tooltip,
+    XAxis,
+    YAxis,
+} from 'recharts';
 
 const statusClassName: Record<string, string> = {
     success: 'border-emerald-500 bg-emerald-100',
@@ -18,13 +28,6 @@ const toneClassMap: Record<string, string> = {
     emerald: 'bg-emerald-100 text-emerald-700',
     amber: 'bg-amber-100 text-amber-700',
     indigo: 'bg-indigo-100 text-indigo-700',
-};
-
-const progressToneMap: Record<string, string> = {
-    sky: 'bg-sky-500',
-    emerald: 'bg-emerald-500',
-    amber: 'bg-amber-500',
-    indigo: 'bg-indigo-500',
 };
 
 const iconByTone = {
@@ -43,69 +46,134 @@ type DashboardPageProps = {
         trend: string;
         tone: keyof typeof iconByTone;
     }>;
-    phaseProgress?: Array<{
-        title: string;
-        progress: number;
-        tone: keyof typeof iconByTone;
-    }>;
     recentActivities?: Array<{
         time: string | null;
         title: string;
         detail: string;
         status: 'success' | 'warning' | 'info';
     }>;
-    selectionSummary?: {
-        draft: number;
-        submit: number;
-        verifikasi: number;
-        lulus: number;
-        tidak_lulus: number;
+    lineCharts?: {
+        pendaftar_baru: Array<{
+            date: string;
+            label: string;
+            value: number;
+        }>;
+        pembayaran_masuk: Array<{
+            date: string;
+            label: string;
+            value: number;
+        }>;
     };
 };
+
+type LineDatum = {
+    date: string;
+    label: string;
+    value: number;
+};
+
+function LineChartCard({
+    title,
+    subtitle,
+    data,
+    color,
+    yFormatter,
+}: {
+    title: string;
+    subtitle: string;
+    data: LineDatum[];
+    color: 'sky' | 'emerald';
+    yFormatter: (value: number) => string;
+}) {
+    const gradientId = `line-gradient-${color}`;
+    const lineColor = color === 'sky' ? '#0ea5e9' : '#10b981';
+    const latestValue = data.at(-1)?.value ?? 0;
+
+    return (
+        <article className="admin-card">
+            <div className="border-b border-slate-200/80 px-5 py-4">
+                <div className="flex items-start justify-between gap-4">
+                    <div>
+                        <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+                        <p className="text-sm text-slate-500">{subtitle}</p>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-right">
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Hari ini</p>
+                        <p className="text-sm font-semibold text-slate-800">{yFormatter(latestValue)}</p>
+                    </div>
+                </div>
+            </div>
+            <div className="p-4">
+                <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={data} margin={{ top: 12, right: 8, bottom: 8, left: 8 }}>
+                            <defs>
+                                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="5%" stopColor={lineColor} stopOpacity={0.28} />
+                                    <stop offset="95%" stopColor={lineColor} stopOpacity={0.02} />
+                                </linearGradient>
+                            </defs>
+                            <CartesianGrid strokeDasharray="4 6" stroke="#e2e8f0" vertical={false} />
+                            <XAxis
+                                dataKey="label"
+                                tick={{ fill: '#64748b', fontSize: 11 }}
+                                tickLine={false}
+                                axisLine={false}
+                                interval={6}
+                            />
+                            <YAxis
+                                tickFormatter={yFormatter}
+                                tick={{ fill: '#64748b', fontSize: 11 }}
+                                tickLine={false}
+                                axisLine={false}
+                                width={64}
+                                allowDecimals={false}
+                            />
+                            <Tooltip
+                                cursor={{ stroke: '#cbd5e1', strokeWidth: 1 }}
+                                contentStyle={{
+                                    borderRadius: '12px',
+                                    border: '1px solid #e2e8f0',
+                                    boxShadow: '0 10px 25px rgba(15, 23, 42, 0.08)',
+                                    color: '#0f172a',
+                                    fontSize: '12px',
+                                }}
+                                formatter={(value: number) => [yFormatter(Number(value)), 'Nilai']}
+                                labelFormatter={(label) => `Tanggal: ${label}`}
+                            />
+                            <Area
+                                type="monotone"
+                                dataKey="value"
+                                stroke="none"
+                                fill={`url(#${gradientId})`}
+                            />
+                            <Line
+                                type="monotone"
+                                dataKey="value"
+                                stroke={lineColor}
+                                strokeWidth={2.8}
+                                dot={{ r: 2.6, fill: '#ffffff', stroke: lineColor, strokeWidth: 1.7 }}
+                                activeDot={{ r: 5, fill: lineColor, stroke: '#ffffff', strokeWidth: 2 }}
+                            />
+                        </LineChart>
+                    </ResponsiveContainer>
+                </div>
+            </div>
+        </article>
+    );
+}
 
 export default function Dashboard() {
     const {
         activePeriod = 'Belum ada periode aktif',
         totalPendaftar = 0,
         quickStats = [],
-        phaseProgress = [],
         recentActivities = [],
-        selectionSummary = {
-            draft: 0,
-            submit: 0,
-            verifikasi: 0,
-            lulus: 0,
-            tidak_lulus: 0,
+        lineCharts = {
+            pendaftar_baru: [],
+            pembayaran_masuk: [],
         },
     } = usePage<DashboardPageProps>().props;
-
-    const selectionRows = [
-        {
-            label: 'Draft',
-            count: selectionSummary.draft,
-            tone: 'bg-slate-100 text-slate-700',
-        },
-        {
-            label: 'Submit',
-            count: selectionSummary.submit,
-            tone: 'bg-sky-100 text-sky-700',
-        },
-        {
-            label: 'Verifikasi',
-            count: selectionSummary.verifikasi,
-            tone: 'bg-amber-100 text-amber-700',
-        },
-        {
-            label: 'Lulus',
-            count: selectionSummary.lulus,
-            tone: 'bg-emerald-100 text-emerald-700',
-        },
-        {
-            label: 'Tidak Lulus',
-            count: selectionSummary.tidak_lulus,
-            tone: 'bg-rose-100 text-rose-700',
-        },
-    ];
 
     return (
         <>
@@ -148,44 +216,8 @@ export default function Dashboard() {
                     ))}
                 </section>
 
-                <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-                    <article className="admin-card xl:col-span-8">
-                        <div className="border-b border-slate-200/80 px-5 py-4">
-                            <h2 className="text-base font-semibold text-slate-900">
-                                Tahapan PPDB
-                            </h2>
-                            <p className="text-sm text-slate-500">
-                                Progress tiap fase untuk gelombang aktif
-                            </p>
-                        </div>
-                        <div className="space-y-4 p-5">
-                            {phaseProgress.map((phase) => (
-                                <div
-                                    key={phase.title}
-                                    className="rounded-xl border border-slate-200 bg-slate-50 p-4"
-                                >
-                                    <div className="mb-2 flex items-center justify-between">
-                                        <p className="text-sm font-semibold text-slate-800">
-                                            {phase.title}
-                                        </p>
-                                        <span className="text-xs font-medium text-slate-700">
-                                            {phase.progress}%
-                                        </span>
-                                    </div>
-                                    <div className="h-2 rounded-full bg-slate-200">
-                                        <div
-                                            className={`h-2 rounded-full ${progressToneMap[phase.tone] ?? progressToneMap.sky}`}
-                                            style={{
-                                                width: `${Math.max(0, Math.min(100, phase.progress))}%`,
-                                            }}
-                                        />
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </article>
-
-                    <article className="admin-card xl:col-span-4">
+                <section className="grid grid-cols-1 gap-4">
+                    <article className="admin-card">
                         <div className="border-b border-slate-200/80 px-5 py-4">
                             <h2 className="text-base font-semibold text-slate-900">
                                 Aktivitas Terbaru
@@ -227,51 +259,23 @@ export default function Dashboard() {
                     </article>
                 </section>
 
-                <section className="admin-card overflow-hidden">
-                    <div className="border-b border-slate-200/80 px-5 py-4">
-                        <h2 className="text-base font-semibold text-slate-900">
-                            Ringkasan Status Seleksi
-                        </h2>
-                        <p className="text-sm text-slate-500">
-                            Distribusi pendaftar berdasarkan status seleksi terbaru
-                        </p>
-                    </div>
-                    <div className="overflow-x-auto">
-                        <table className="min-w-full text-sm">
-                            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                                <tr>
-                                    <th className="px-5 py-3">Status</th>
-                                    <th className="px-5 py-3">Jumlah</th>
-                                    <th className="px-5 py-3">Persentase</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {selectionRows.map((row) => (
-                                    <tr
-                                        key={row.label}
-                                        className="border-t border-slate-200/70"
-                                    >
-                                        <td className="px-5 py-4 text-slate-700">
-                                            {row.label}
-                                        </td>
-                                        <td className="px-5 py-4 text-slate-700">
-                                            {row.count.toLocaleString('id-ID')}
-                                        </td>
-                                        <td className="px-5 py-4">
-                                            <span
-                                                className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${row.tone}`}
-                                            >
-                                                {totalPendaftar > 0
-                                                    ? `${((row.count / totalPendaftar) * 100).toFixed(1)}%`
-                                                    : '0.0%'}
-                                            </span>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                <section className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                    <LineChartCard
+                        title="Tren Pendaftar Baru (30 Hari)"
+                        subtitle="Jumlah pendaftar baru per hari"
+                        data={lineCharts.pendaftar_baru}
+                        color="sky"
+                        yFormatter={(value) => value.toLocaleString('id-ID')}
+                    />
+                    <LineChartCard
+                        title="Tren Pembayaran Masuk (30 Hari)"
+                        subtitle="Akumulasi nominal pembayaran lunas per hari"
+                        data={lineCharts.pembayaran_masuk}
+                        color="emerald"
+                        yFormatter={(value) => `Rp ${value.toLocaleString('id-ID')}`}
+                    />
                 </section>
+
             </div>
         </>
     );

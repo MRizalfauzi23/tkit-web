@@ -3,10 +3,12 @@
 use App\Models\GelombangPpdb;
 use App\Models\JenisPendaftaran;
 use App\Models\Kelas;
+use App\Models\Rombel;
 use App\Models\AngketForm;
 use App\Models\AngketPertanyaan;
 use App\Models\AngketPendaftarSession;
 use App\Models\EraportIndikator;
+use App\Models\EraportObservasi;
 use App\Models\EraportRaport;
 use App\Models\PembayaranSeleksi;
 use App\Models\Pendaftar;
@@ -196,7 +198,13 @@ Route::get('/pendaftaran', function () {
         ->orderBy('nama')
         ->get(['id', 'kode', 'nama']);
 
-    $kelasOptions = Kelas::query()
+$kelasOptions = Kelas::query()
+        ->where('is_active', true)
+        ->orderBy('urutan')
+        ->orderBy('nama')
+        ->get(['id', 'kode', 'nama']);
+
+    $rombelOptions = Rombel::query()
         ->where('is_active', true)
         ->orderBy('urutan')
         ->orderBy('nama')
@@ -207,6 +215,7 @@ Route::get('/pendaftaran', function () {
         'gelombangPpdbOptions' => $gelombangPpdbOptions,
         'jenisPendaftaranOptions' => $jenisPendaftaranOptions,
         'kelasOptions' => $kelasOptions,
+        'rombelOptions' => $rombelOptions,
     ]);
 })->name('pendaftaran');
 
@@ -232,6 +241,32 @@ Route::middleware(['auth'])->get('/user/dashboard', function (Request $request) 
         ->orderByDesc('id')
         ->first(['status_angket', 'is_locked', 'submitted_at']);
 
+    $observasiItems = EraportObservasi::query()
+        ->with(['guru:id,name'])
+        ->where('pendaftar_id', $pendaftar->id)
+        ->orderByDesc('tanggal_observasi')
+        ->orderByDesc('id')
+        ->limit(5)
+        ->get([
+            'id',
+            'pendaftar_id',
+            'guru_id',
+            'tanggal_observasi',
+            'catatan',
+            'bukti_url',
+        ])
+        ->map(fn (EraportObservasi $observasi): array => [
+            'id' => $observasi->id,
+            'tanggal_observasi' => $observasi->tanggal_observasi?->toDateString(),
+            'catatan' => (string) $observasi->catatan,
+            'bukti_url' => $observasi->bukti_url,
+            'guru' => $observasi->guru ? [
+                'id' => $observasi->guru->id,
+                'name' => $observasi->guru->name,
+            ] : null,
+        ])
+        ->values();
+
     return Inertia::render('user/dashboard', [
         'pendaftar' => $pendaftar,
         'portalAccount' => [
@@ -243,6 +278,7 @@ Route::middleware(['auth'])->get('/user/dashboard', function (Request $request) 
             'is_locked' => (bool) $angketSession->is_locked,
             'submitted_at' => $angketSession->submitted_at?->toISOString(),
         ] : null,
+        'observasi' => $observasiItems,
     ]);
 })->name('user.dashboard');
 
@@ -466,6 +502,63 @@ Route::prefix('{current_team?}')
                 ->groupBy('status_seleksi')
                 ->pluck('total', 'status_seleksi');
 
+            $lineStartDate = now()->subDays(29)->startOfDay();
+            $lineEndDate = now()->endOfDay();
+
+            $pendaftarPerDay = (clone $basePendaftarQuery)
+                ->whereBetween('created_at', [$lineStartDate, $lineEndDate])
+                ->selectRaw('DATE(created_at) as tanggal, COUNT(*) as total')
+                ->groupBy('tanggal')
+                ->pluck('total', 'tanggal');
+
+            $pembayaranPerDay = PembayaranSeleksi::query()
+                ->when(
+                    $activeTahunAjaran !== null || $activeGelombang !== null,
+                    function ($query) use ($activeTahunAjaran, $activeGelombang): void {
+                        $query->whereHas('pendaftar', function ($pendaftarQuery) use ($activeTahunAjaran, $activeGelombang): void {
+                            if ($activeTahunAjaran !== null) {
+                                $pendaftarQuery->where('tahun_ajaran_id', $activeTahunAjaran->id);
+                            }
+
+                            if ($activeGelombang !== null) {
+                                $pendaftarQuery->where('gelombang_ppdb_id', $activeGelombang->id);
+                            }
+                        });
+                    }
+                )
+                ->where('status_pembayaran', 'lunas')
+                ->whereBetween('updated_at', [$lineStartDate, $lineEndDate])
+                ->selectRaw('DATE(updated_at) as tanggal, COALESCE(SUM(nominal_bayar), 0) as total')
+                ->groupBy('tanggal')
+                ->pluck('total', 'tanggal');
+
+            $lineChartLabels = collect(range(0, 29))
+                ->map(fn (int $offset) => $lineStartDate->copy()->addDays($offset));
+
+            $pendaftarLineChart = $lineChartLabels
+                ->map(function ($date) use ($pendaftarPerDay): array {
+                    $dateKey = $date->toDateString();
+
+                    return [
+                        'date' => $dateKey,
+                        'label' => $date->translatedFormat('d M'),
+                        'value' => (int) ($pendaftarPerDay[$dateKey] ?? 0),
+                    ];
+                })
+                ->values();
+
+            $pembayaranLineChart = $lineChartLabels
+                ->map(function ($date) use ($pembayaranPerDay): array {
+                    $dateKey = $date->toDateString();
+
+                    return [
+                        'date' => $dateKey,
+                        'label' => $date->translatedFormat('d M'),
+                        'value' => (int) ($pembayaranPerDay[$dateKey] ?? 0),
+                    ];
+                })
+                ->values();
+
             $latestPendaftarActivities = (clone $basePendaftarQuery)
                 ->latest('created_at')
                 ->limit(4)
@@ -587,6 +680,10 @@ Route::prefix('{current_team?}')
                     'lulus' => (int) ($selectionSummary['lulus'] ?? 0),
                     'tidak_lulus' => (int) ($selectionSummary['tidak_lulus'] ?? 0),
                 ],
+                'lineCharts' => [
+                    'pendaftar_baru' => $pendaftarLineChart,
+                    'pembayaran_masuk' => $pembayaranLineChart,
+                ],
             ]);
         })->name('dashboard');
 
@@ -637,9 +734,15 @@ Route::prefix('{current_team?}')
             Route::inertia('tahap', 'master/data-tahap')->name('master.tahap');
             Route::inertia('surat', 'master/data-surat')->name('master.surat');
             Route::inertia('biaya', 'master/data-biaya')->name('master.biaya');
-            Route::inertia('roles', 'master/data-roles')->name('master.roles');
-            Route::inertia('permissions', 'master/data-permissions')->name('master.permissions');
-            Route::inertia('users', 'master/data-users')->name('master.users');
+            Route::inertia('roles', 'master/data-roles')
+                ->middleware('permission:access.roles')
+                ->name('master.roles');
+            Route::inertia('permissions', 'master/data-permissions')
+                ->middleware('permission:access.permissions')
+                ->name('master.permissions');
+            Route::inertia('users', 'master/data-users')
+                ->middleware('permission:access.users')
+                ->name('master.users');
 
             Route::prefix('angket')->group(function (): void {
                 Route::inertia('forms', 'master/data-angket-forms')->name('master.angket.forms');
@@ -655,14 +758,15 @@ Route::prefix('{current_team?}')
 
         Route::prefix('prs')->group(function (): void {
             Route::inertia('data-prs', 'prs/data-prs')->name('prs.data-prs');
+            Route::inertia('data-siswa', 'prs/data-siswa')->name('prs.data-siswa');
             Route::get('data-prs/{pendaftar}', function (string $current_team, Pendaftar $pendaftar) {
                 return Inertia::render('prs/data-prs-detail', [
                     'pendaftarId' => $pendaftar->id,
                 ]);
             })->name('prs.data-prs.detail');
-            Route::get('data-angket/{session}', function (string $current_team, Request $request, AngketPendaftarSession $session) {
+            Route::get('data-angket/{session}', function (string $current_team, Request $request, int $session) {
                 return Inertia::render('prs/data-angket-detail', [
-                    'sessionId' => $session->id,
+                    'sessionId' => $session,
                     'backStatus' => (string) $request->query('status', 'sudah_lengkap'),
                 ]);
             })->name('prs.data-angket.detail');

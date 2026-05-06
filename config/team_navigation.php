@@ -34,6 +34,7 @@ return [
     | - master.website.sarana_prasarana
     | - master.website.galeri_sekolah
     | - prs.data_prs
+    | - prs.data_siswa
     | - prs.angket.sudah_lengkap
     | - prs.angket.belum_lengkap
     | - prs.angket.sedang_diisi
@@ -75,6 +76,7 @@ return [
             'master.website.sarana_prasarana',
             'master.website.galeri_sekolah',
             'prs.data_prs',
+            'prs.data_siswa',
             'prs.angket.sudah_lengkap',
             'prs.angket.belum_lengkap',
             'prs.angket.sedang_diisi',
@@ -124,6 +126,7 @@ return [
                 'master.website.sarana_prasarana',
                 'master.website.galeri_sekolah',
                 'prs.data_prs',
+                'prs.data_siswa',
                 'prs.angket.sudah_lengkap',
                 'prs.angket.belum_lengkap',
                 'prs.angket.sedang_diisi',
@@ -160,6 +163,7 @@ return [
                 'master.website.testimoni',
                 'master.website.sarana_prasarana',
                 'master.website.galeri_sekolah',
+                'prs.data_siswa',
                 'settings.data_sekolah',
                 'settings.profile',
                 'settings.security',

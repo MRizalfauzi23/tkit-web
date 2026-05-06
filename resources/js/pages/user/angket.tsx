@@ -1,5 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, ClipboardPenLine, Save } from 'lucide-react';
 import { FcmBootstrap } from '@/components/fcm-bootstrap';
 import InputError from '@/components/input-error';
@@ -71,7 +71,27 @@ function getCsrfToken() {
     return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
 }
 
+function sanitizeBankMarkerText(value: string | null): string {
+    if (!value) {
+        return '';
+    }
+
+    const raw = value.trim();
+    const markers = ['__BANK_META__', '__BANK_CHILD__'];
+    let cleaned = raw;
+
+    for (const marker of markers) {
+        const markerPos = cleaned.indexOf(marker);
+        if (markerPos >= 0) {
+            cleaned = cleaned.slice(0, markerPos).trim();
+        }
+    }
+
+    return cleaned;
+}
+
 export default function UserAngket({ pendaftar, form, session }: Props) {
+    const storageKey = form ? `ppdb-angket-draft:${pendaftar.id}:${form.id}` : null;
     const existingDraftMap = useMemo(() => {
         const map: Record<number, Draft> = {};
         for (const draft of session?.drafts ?? []) {
@@ -99,6 +119,7 @@ export default function UserAngket({ pendaftar, form, session }: Props) {
     const [serverMessage, setServerMessage] = useState<string | null>(null);
     const [isSuccess, setIsSuccess] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
+    const [dirtySinceLastSync, setDirtySinceLastSync] = useState(false);
 
     if (!form) {
         return (
@@ -121,11 +142,13 @@ export default function UserAngket({ pendaftar, form, session }: Props) {
     const isLocked = session?.is_locked ?? false;
     const allPertanyaan = form.sections.flatMap((section) => section.pertanyaans);
 
-    const saveDraft = async (): Promise<boolean> => {
+    const saveDraft = async (silent = false): Promise<boolean> => {
         setProcessingDraft(true);
-        setServerMessage(null);
-        setIsSuccess(false);
-        setErrors({});
+        if (!silent) {
+            setServerMessage(null);
+            setIsSuccess(false);
+            setErrors({});
+        }
 
         try {
             const csrfToken = getCsrfToken();
@@ -160,17 +183,80 @@ export default function UserAngket({ pendaftar, form, session }: Props) {
             });
 
             await Promise.all(tasks);
-            setServerMessage('Draft angket berhasil disimpan.');
-            setIsSuccess(true);
+            setDirtySinceLastSync(false);
+            if (!silent) {
+                setServerMessage('Draft angket berhasil disimpan.');
+                setIsSuccess(true);
+            }
             return true;
         } catch {
-            setServerMessage('Gagal menyimpan draft. Silakan coba lagi.');
-            setIsSuccess(false);
+            if (!silent) {
+                setServerMessage('Gagal menyimpan draft. Silakan coba lagi.');
+                setIsSuccess(false);
+            }
             return false;
         } finally {
             setProcessingDraft(false);
         }
     };
+
+    useEffect(() => {
+        if (!storageKey || isLocked) {
+            return;
+        }
+
+        try {
+            const raw = window.localStorage.getItem(storageKey);
+            if (!raw) {
+                return;
+            }
+
+            const parsed = JSON.parse(raw) as {
+                answers?: Record<number, string | string[]>;
+                followups?: Record<number, string>;
+            };
+
+            if (parsed.answers && typeof parsed.answers === 'object') {
+                setAnswers((prev) => ({ ...prev, ...parsed.answers }));
+            }
+
+            if (parsed.followups && typeof parsed.followups === 'object') {
+                setFollowups((prev) => ({ ...prev, ...parsed.followups }));
+            }
+        } catch {
+            // ignore invalid local cache
+        }
+    }, [storageKey, isLocked]);
+
+    useEffect(() => {
+        if (!storageKey || isLocked) {
+            return;
+        }
+
+        const payload = JSON.stringify({ answers, followups, updated_at: Date.now() });
+        window.localStorage.setItem(storageKey, payload);
+        setDirtySinceLastSync(true);
+    }, [answers, followups, storageKey, isLocked]);
+
+    useEffect(() => {
+        if (!storageKey || !isLocked) {
+            return;
+        }
+
+        window.localStorage.removeItem(storageKey);
+    }, [storageKey, isLocked]);
+
+    useEffect(() => {
+        if (isLocked || !dirtySinceLastSync) {
+            return;
+        }
+
+        const timer = window.setTimeout(() => {
+            void saveDraft(true);
+        }, 15000);
+
+        return () => window.clearTimeout(timer);
+    }, [dirtySinceLastSync, isLocked, answers, followups]);
 
     const submitAngket = async (event: FormEvent) => {
         event.preventDefault();
@@ -214,6 +300,10 @@ export default function UserAngket({ pendaftar, form, session }: Props) {
 
             setServerMessage('Angket berhasil disubmit.');
             setIsSuccess(true);
+            if (storageKey) {
+                window.localStorage.removeItem(storageKey);
+            }
+            window.location.href = '/user/dashboard';
         } catch {
             setServerMessage('Gagal mengirim angket. Silakan coba beberapa saat lagi.');
         } finally {
@@ -275,7 +365,7 @@ export default function UserAngket({ pendaftar, form, session }: Props) {
                                         return (
                                             <div key={pertanyaan.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
                                                 <Label className="text-sm leading-relaxed font-semibold">
-                                                    {pertanyaan.label_pertanyaan} {pertanyaan.is_required ? '*' : ''}
+                                                    {sanitizeBankMarkerText(pertanyaan.label_pertanyaan) || '-'} {pertanyaan.is_required ? '*' : ''}
                                                 </Label>
 
                                                 {pertanyaan.tipe_pertanyaan === 'radio' && (
@@ -345,8 +435,8 @@ export default function UserAngket({ pendaftar, form, session }: Props) {
                                                     />
                                                 )}
 
-                                                {pertanyaan.help_text && (
-                                                    <p className="text-xs text-slate-500">{pertanyaan.help_text}</p>
+                                                {sanitizeBankMarkerText(pertanyaan.help_text) !== '' && (
+                                                    <p className="text-xs text-slate-500">{sanitizeBankMarkerText(pertanyaan.help_text)}</p>
                                                 )}
                                                 <InputError message={fieldError} />
 

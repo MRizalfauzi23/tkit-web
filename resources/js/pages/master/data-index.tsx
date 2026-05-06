@@ -1,5 +1,5 @@
 import { Head, router } from '@inertiajs/react';
-import { BookOpenText, ChevronDown, CircleDot, Download, Eye, ListChecks, Pencil, Plus, Save, Search, Sparkles, TextCursorInput, Trash2, Upload } from 'lucide-react';
+import { BookOpenText, ChevronDown, CircleDot, Download, Eye, GraduationCap, ListChecks, Pencil, Plus, RotateCcw, Save, Search, Sparkles, TextCursorInput, Trash2, Upload } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import * as XLSX from 'xlsx';
@@ -141,10 +141,12 @@ const lookupEndpointByFieldKey: Record<string, string> = {
     eraport_indikator_id: '/api/v1/eraport/indikators',
     eraport_skala_capaian_id: '/api/v1/eraport/skala-capaians',
     permission_ids: '/api/v1/master/permissions',
+    order_after_id: '/api/v1/master/permissions',
+    role_ids: '/api/v1/master/roles',
     team_ids: '/api/v1/master/users/teams',
 };
 
-const multiSelectFieldKeys = ['permission_ids', 'team_ids'] as const;
+const multiSelectFieldKeys = ['permission_ids', 'role_ids', 'team_ids'] as const;
 
 const selectOptionsByFieldKey: Record<string, LookupOption[]> = {
     jenis_kelamin: [
@@ -186,13 +188,6 @@ const selectOptionsByFieldKey: Record<string, LookupOption[]> = {
     render_mode: [
         { value: 'matriks', label: 'Matriks' },
         { value: 'naratif', label: 'Naratif' },
-    ],
-    role: [
-        { value: 'superadmin', label: 'Super Admin' },
-        { value: 'admin', label: 'Admin' },
-        { value: 'operator', label: 'Operator' },
-        { value: 'guru', label: 'Guru' },
-        { value: 'pendaftar', label: 'Pendaftar' },
     ],
 };
 
@@ -496,6 +491,7 @@ function buildLookupLabel(item: MasterItem): string {
     }
 
     const preferredKeys = [
+        'page_name',
         'nama',
         'name',
         'nama_lengkap',
@@ -516,6 +512,25 @@ function buildLookupLabel(item: MasterItem): string {
     }
 
     return `ID ${String(item.id ?? '-')}`;
+}
+
+function decodePermissionMaxActions(value: unknown): string[] {
+    const max = Number(value ?? 0);
+    if (!Number.isFinite(max) || max <= 0) {
+        return [];
+    }
+
+    const actions: Array<{ bit: number; label: string }> = [
+        { bit: 1, label: 'View' },
+        { bit: 2, label: 'Add' },
+        { bit: 4, label: 'Edit' },
+        { bit: 8, label: 'Delete' },
+        { bit: 16, label: 'Approve' },
+    ];
+
+    return actions
+        .filter((action) => (max & action.bit) === action.bit)
+        .map((action) => action.label);
 }
 
 function parseFieldValue(field: FieldDef, value: unknown, fromImport: boolean): unknown {
@@ -981,6 +996,13 @@ export default function MasterDataIndex({
     const [statusUpdatingId, setStatusUpdatingId] = useState<number | null>(null);
     const [paymentStatusUpdatingId, setPaymentStatusUpdatingId] = useState<number | null>(null);
     const [selectionStatusUpdatingId, setSelectionStatusUpdatingId] = useState<number | null>(null);
+    const [studentRoleUpdatingId, setStudentRoleUpdatingId] = useState<number | null>(null);
+    const [biayaKebijakanTarget, setBiayaKebijakanTarget] = useState<MasterItem | null>(null);
+    const [isBiayaKebijakanDialogOpen, setIsBiayaKebijakanDialogOpen] = useState(false);
+    const [biayaKebijakanSavingId, setBiayaKebijakanSavingId] = useState<number | null>(null);
+    const [biayaKebijakanMode, setBiayaKebijakanMode] = useState<'normal' | 'kebijakan_cash' | 'kebijakan_midtrans_manual'>('normal');
+    const [biayaKebijakanNominal, setBiayaKebijakanNominal] = useState('');
+    const [biayaKebijakanCatatan, setBiayaKebijakanCatatan] = useState('');
     const [headerActionLoadingKey, setHeaderActionLoadingKey] = useState<string | null>(null);
     const [lookupOptions, setLookupOptions] = useState<Record<string, LookupOption[]>>({});
     const [lookupItems, setLookupItems] = useState<Record<string, MasterItem[]>>({});
@@ -1664,6 +1686,17 @@ export default function MasterDataIndex({
                 return;
             }
 
+            if (field.key === 'role_ids') {
+                const roles = Array.isArray(item.roles)
+                    ? (item.roles as Array<Record<string, unknown>>)
+                    : [];
+                initial[field.key] = roles
+                    .map((role) => String(role.id ?? ''))
+                    .filter((id) => id !== '');
+
+                return;
+            }
+
             if (field.key === 'team_ids') {
                 const teams = Array.isArray(item.teams)
                     ? (item.teams as Array<Record<string, unknown>>)
@@ -1672,6 +1705,18 @@ export default function MasterDataIndex({
                     .map((team) => String(team.id ?? ''))
                     .filter((id) => id !== '');
 
+                return;
+            }
+
+            if (field.key === 'order_after_id') {
+                const orderAfter = item.order_after_permission as Record<string, unknown> | undefined;
+
+                if (orderAfter && typeof orderAfter === 'object' && 'id' in orderAfter) {
+                    initial[field.key] = String(orderAfter.id ?? '');
+                    return;
+                }
+
+                initial[field.key] = String(rawValue ?? '');
                 return;
             }
 
@@ -2104,6 +2149,110 @@ export default function MasterDataIndex({
         }
     }
 
+    async function handleSetStudentRole(item: MasterItem, isStudent: boolean): Promise<void> {
+        if (endpoint !== '/api/v1/master/pendaftars' || typeof item.id !== 'number') {
+            return;
+        }
+
+        setStudentRoleUpdatingId(item.id);
+        try {
+            const result = await requestApi<MasterItem>(`${endpoint}/${item.id}/student-role`, {
+                method: 'PATCH',
+                body: JSON.stringify({ is_student: isStudent }),
+            });
+
+            const nextUserRole = (result.data.user as Record<string, unknown> | undefined)?.role;
+            setItems((prev) =>
+                prev.map((row) =>
+                    row.id === item.id
+                        ? {
+                              ...row,
+                              user: {
+                                  ...(row.user as Record<string, unknown> | undefined),
+                                  role: nextUserRole ?? (isStudent ? 'siswa' : 'pendaftar'),
+                              },
+                          }
+                        : row,
+                ),
+            );
+            toast.success(result.message);
+        } catch (error) {
+            toast.error(
+                error instanceof Error
+                    ? error.message
+                    : 'Gagal memperbarui role siswa.',
+            );
+        } finally {
+            setStudentRoleUpdatingId(null);
+        }
+    }
+
+    function openBiayaKebijakanDialog(item: MasterItem): void {
+        const mode = String(item.payment_mode ?? 'normal');
+        const allowedMode = mode === 'kebijakan_cash' || mode === 'kebijakan_midtrans_manual' ? mode : 'normal';
+
+        setBiayaKebijakanTarget(item);
+        setBiayaKebijakanMode(allowedMode);
+        setBiayaKebijakanNominal(item.biaya_kebijakan_nominal !== null && item.biaya_kebijakan_nominal !== undefined ? String(item.biaya_kebijakan_nominal) : '');
+        setBiayaKebijakanCatatan(item.biaya_kebijakan_catatan !== null && item.biaya_kebijakan_catatan !== undefined ? String(item.biaya_kebijakan_catatan) : '');
+        setIsBiayaKebijakanDialogOpen(true);
+    }
+
+    async function handleSaveBiayaKebijakan(): Promise<void> {
+        if (endpoint !== '/api/v1/master/pendaftars' || typeof biayaKebijakanTarget?.id !== 'number') {
+            return;
+        }
+
+        const pendaftarId = biayaKebijakanTarget.id;
+        const trimmedNominal = biayaKebijakanNominal.trim();
+        const parsedNominal = trimmedNominal === '' ? null : Number(trimmedNominal);
+
+        if (biayaKebijakanMode === 'kebijakan_midtrans_manual') {
+            if (parsedNominal === null || !Number.isFinite(parsedNominal) || parsedNominal <= 0) {
+                toast.error('Nominal kebijakan Midtrans manual wajib diisi dan harus lebih dari 0.');
+                return;
+            }
+        }
+
+        setBiayaKebijakanSavingId(pendaftarId);
+
+        try {
+            const result = await requestApi<MasterItem>(`${endpoint}/${pendaftarId}/kebijakan-biaya`, {
+                method: 'PATCH',
+                body: JSON.stringify({
+                    payment_mode: biayaKebijakanMode,
+                    manual_nominal: biayaKebijakanMode === 'kebijakan_midtrans_manual' ? parsedNominal : null,
+                    catatan: biayaKebijakanCatatan.trim() === '' ? null : biayaKebijakanCatatan.trim(),
+                }),
+            });
+
+            setItems((prev) =>
+                prev.map((row) =>
+                    row.id === pendaftarId
+                        ? {
+                              ...row,
+                              payment_mode: result.data.payment_mode ?? biayaKebijakanMode,
+                              biaya_kebijakan_nominal: result.data.biaya_kebijakan_nominal ?? (biayaKebijakanMode === 'kebijakan_midtrans_manual' ? parsedNominal : null),
+                              biaya_kebijakan_catatan: result.data.biaya_kebijakan_catatan ?? (biayaKebijakanCatatan.trim() === '' ? null : biayaKebijakanCatatan.trim()),
+                          }
+                        : row,
+                ),
+            );
+
+            toast.success(result.message);
+            setIsBiayaKebijakanDialogOpen(false);
+            setBiayaKebijakanTarget(null);
+        } catch (error) {
+            toast.error(
+                error instanceof Error
+                    ? error.message
+                    : 'Gagal menyimpan kebijakan biaya.',
+            );
+        } finally {
+            setBiayaKebijakanSavingId(null);
+        }
+    }
+
     function handleDownload(): void {
         if (items.length === 0) {
             toast.error('Data kosong, tidak ada file yang bisa diunduh.');
@@ -2357,6 +2506,50 @@ export default function MasterDataIndex({
             return joined.length > 48 ? `${joined.slice(0, 48)}...` : joined;
         }
 
+        if (field.key === 'role_ids') {
+            const roles = Array.isArray(item.roles)
+                ? (item.roles as Array<Record<string, unknown>>)
+                : [];
+
+            if (roles.length === 0) {
+                return '-';
+            }
+
+            const labels = roles
+                .map((role) => {
+                    const name = role.name;
+                    const slug = role.slug;
+
+                    if (typeof name === 'string' && name.trim() !== '') {
+                        return name.trim();
+                    }
+
+                    if (typeof slug === 'string' && slug.trim() !== '') {
+                        return slug.trim();
+                    }
+
+                    return '';
+                })
+                .filter((label) => label !== '');
+
+            const joined = labels.join(', ');
+
+            return joined.length > 48 ? `${joined.slice(0, 48)}...` : joined;
+        }
+
+        if (field.key === 'order_after_id') {
+            const orderAfter = item.order_after_permission as Record<string, unknown> | undefined;
+            if (orderAfter && typeof orderAfter === 'object') {
+                return renderObjectValue(orderAfter);
+            }
+
+            const selected = dynamicSelectOptions?.find(
+                (option) => option.value === String(value ?? '').trim(),
+            );
+
+            return selected?.label ?? '-';
+        }
+
         if (staticSelectOptions) {
             const selected = staticSelectOptions.find(
                 (option) => option.value === String(value ?? '').trim(),
@@ -2387,6 +2580,21 @@ export default function MasterDataIndex({
 
         if (field.key === 'status_seleksi') {
             return getSelectionStatusLabel(value);
+        }
+
+        if (field.key === 'max') {
+            const decodedActions = decodePermissionMaxActions(value);
+            const maxValue = Number(value ?? 0);
+
+            if (!Number.isFinite(maxValue)) {
+                return '-';
+            }
+
+            if (decodedActions.length === 0) {
+                return `${maxValue}`;
+            }
+
+            return `${maxValue} (${decodedActions.join(', ')})`;
         }
 
         if (['has_followup', 'is_required', 'followup_required'].includes(field.key)) {
@@ -2795,29 +3003,77 @@ export default function MasterDataIndex({
                                                         </td>
                                                     ))}
                                                     <td className="px-3 py-3">
-                                                        <div className="flex justify-end gap-2">
+                                                        <div className="flex justify-end gap-2.5">
+                                                            {endpoint === '/api/v1/master/pendaftars' && (
+                                                                <>
+                                                                    {String(item.sdm_status ?? '').toLowerCase() === 'lainnya' && (
+                                                                        <Button
+                                                                            type="button"
+                                                                            size="default"
+                                                                            variant="default"
+                                                                            title="Atur Kebijakan Biaya"
+                                                                            className="h-10 rounded-md bg-indigo-600 px-3 text-sm font-medium text-white hover:bg-indigo-700"
+                                                                            disabled={
+                                                                                typeof item.id !== 'number' ||
+                                                                                biayaKebijakanSavingId === item.id
+                                                                            }
+                                                                            onClick={() => openBiayaKebijakanDialog(item)}
+                                                                        >
+                                                                            Atur Biaya
+                                                                        </Button>
+                                                                    )}
+                                                                    {(() => {
+                                                                        const isStudent = ((item.user as Record<string, unknown> | undefined)?.role === 'siswa');
+                                                                        return (
+                                                                            <Button
+                                                                                type="button"
+                                                                                size="default"
+                                                                                variant="default"
+                                                                                title={isStudent ? 'Kembalikan ke Pendaftar' : 'Jadikan Siswa'}
+                                                                                className={`h-10 min-w-10 rounded-md px-3 ${
+                                                                                    isStudent
+                                                                                        ? 'bg-amber-500 text-white hover:bg-amber-600'
+                                                                                        : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                                                                }`}
+                                                                                disabled={
+                                                                                    typeof item.id !== 'number' ||
+                                                                                    studentRoleUpdatingId === item.id
+                                                                                }
+                                                                                onClick={() => void handleSetStudentRole(item, !isStudent)}
+                                                                            >
+                                                                                {isStudent ? <RotateCcw className="h-5 w-5" /> : <GraduationCap className="h-5 w-5" />}
+                                                                            </Button>
+                                                                        );
+                                                                    })()}
+                                                                </>
+                                                            )}
                                                             {enableDetailView && (
                                                                 <Button
-                                                                    variant="outline"
-                                                                    size="sm"
+                                                                    variant="default"
+                                                                    size="default"
+                                                                    title="Lihat Detail"
+                                                                    className="h-10 min-w-10 rounded-md bg-sky-600 px-3 text-white hover:bg-sky-700"
                                                                     onClick={() => void openDetailDialog(item)}
                                                                 >
-                                                                    <Eye className="h-4 w-4" />
+                                                                    <Eye className="h-5 w-5" />
                                                                 </Button>
                                                             )}
                                                             <Button
-                                                                size="sm"
-                                                                className="bg-amber-400 text-amber-900 hover:bg-amber-500"
+                                                                size="default"
+                                                                title="Edit Data"
+                                                                className="h-10 min-w-10 rounded-md bg-amber-400 px-3 text-amber-900 hover:bg-amber-500"
                                                                 onClick={() => startEdit(item)}
                                                             >
-                                                                <Pencil className="h-3.5 w-3.5" />
+                                                                <Pencil className="h-5 w-5" />
                                                             </Button>
                                                             <Button
                                                                 variant="destructive"
-                                                                size="sm"
+                                                                size="default"
+                                                                title="Hapus Data"
+                                                                className="h-10 min-w-10 rounded-md px-3"
                                                                 onClick={() => openDeleteDialog(item)}
                                                             >
-                                                                <Trash2 className="h-4 w-4" />
+                                                                <Trash2 className="h-5 w-5" />
                                                             </Button>
                                                         </div>
                                                     </td>
@@ -3905,6 +4161,87 @@ export default function MasterDataIndex({
                             </Button>
                         </DialogFooter>
                     </form>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog
+                open={isBiayaKebijakanDialogOpen}
+                onOpenChange={(open) => {
+                    setIsBiayaKebijakanDialogOpen(open);
+                    if (!open) {
+                        setBiayaKebijakanTarget(null);
+                    }
+                }}
+            >
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Atur Kebijakan Biaya</DialogTitle>
+                        <DialogDescription>
+                            {biayaKebijakanTarget
+                                ? `Atur mode pembayaran dan nominal kebijakan untuk ${String(biayaKebijakanTarget.nama_lengkap ?? 'pendaftar ini')}.`
+                                : 'Atur mode pembayaran dan nominal kebijakan pendaftar.'}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="space-y-4">
+                        <div className="space-y-2">
+                            <Label>Mode Pembayaran</Label>
+                            <Select value={biayaKebijakanMode} onValueChange={(value) => setBiayaKebijakanMode(value as 'normal' | 'kebijakan_cash' | 'kebijakan_midtrans_manual')}>
+                                <SelectTrigger className="h-11">
+                                    <SelectValue placeholder="Pilih mode pembayaran" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="normal">Normal (biaya standar)</SelectItem>
+                                    <SelectItem value="kebijakan_cash">Kebijakan Cash</SelectItem>
+                                    <SelectItem value="kebijakan_midtrans_manual">Kebijakan Midtrans Manual</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        {biayaKebijakanMode === 'kebijakan_midtrans_manual' && (
+                            <div className="space-y-2">
+                                <Label htmlFor="biaya-kebijakan-nominal">Nominal Bayar</Label>
+                                <Input
+                                    id="biaya-kebijakan-nominal"
+                                    type="number"
+                                    min={1}
+                                    value={biayaKebijakanNominal}
+                                    onChange={(event) => setBiayaKebijakanNominal(event.target.value)}
+                                    placeholder="Contoh: 350000"
+                                />
+                            </div>
+                        )}
+
+                        <div className="space-y-2">
+                            <Label htmlFor="biaya-kebijakan-catatan">Catatan (Opsional)</Label>
+                            <Input
+                                id="biaya-kebijakan-catatan"
+                                value={biayaKebijakanCatatan}
+                                onChange={(event) => setBiayaKebijakanCatatan(event.target.value)}
+                                placeholder="Contoh: Kebijakan untuk keluarga SDM"
+                            />
+                        </div>
+                    </div>
+
+                    <DialogFooter className="gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                setIsBiayaKebijakanDialogOpen(false);
+                                setBiayaKebijakanTarget(null);
+                            }}
+                        >
+                            Batal
+                        </Button>
+                        <Button
+                            type="button"
+                            disabled={typeof biayaKebijakanTarget?.id !== 'number' || biayaKebijakanSavingId === biayaKebijakanTarget?.id}
+                            onClick={() => void handleSaveBiayaKebijakan()}
+                        >
+                            Simpan
+                        </Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
 

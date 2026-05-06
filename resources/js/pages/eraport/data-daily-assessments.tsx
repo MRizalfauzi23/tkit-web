@@ -5,7 +5,7 @@ import { toast } from 'react-toastify';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -271,52 +271,59 @@ export default function EraportDataDailyAssessments({ currentTeam }: Props) {
                         </div>
 
                         <div className="flex w-full flex-col overflow-hidden rounded-lg shadow-sm ring-1 ring-slate-200/70 sm:inline-flex sm:w-auto sm:flex-row sm:divide-x sm:divide-white/20">
-                            <Button className="h-10 rounded-none border-0 bg-sky-600 px-4 text-white hover:bg-sky-700 sm:min-w-[180px]" onClick={handleNew}>
+                            <Button className="h-10 rounded-none border-0 bg-green-600 px-4 text-white  sm:min-w-[180px]" onClick={handleNew}>
                                 <Plus className="mr-1 h-4 w-4" />
                                 Tambah Penilaian
                             </Button>
 
                             <Button
-                                className="h-10 rounded-none border-0 bg-slate-700 px-4 text-white hover:bg-slate-800 sm:min-w-[140px]"
+                                className="h-10 rounded-none border-0 bg-blue-700 px-4 text-white hover:bg-slate-800 sm:min-w-[140px]"
                                 onClick={() => void loadSummaries(page)}
                                 disabled={loading}
                             >
                                 <RefreshCw className="mr-1 h-4 w-4" />
-                                Muat Ulang
+                               
                             </Button>
                         </div>
                     </div>
 
-                    <Card className="mt-6">
+                    <Card className="mt-6 border-0 bg-transparent shadow-none">
                         <CardContent className="p-0">
                             <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-                                <DialogContent className="w-[calc(100vw-2rem)] rounded-2xl border-slate-200 p-0 sm:max-w-xl">
-                                    <DialogHeader className="space-y-2 border-b border-slate-100 px-5 pt-5 pb-4">
-                                        <DialogTitle className="text-lg font-bold text-slate-900">Tambah Penilaian Harian</DialogTitle>
+                                <DialogContent className="w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white p-0 shadow-xl sm:max-w-xl">
+                                    <DialogHeader className="space-y-2 border-b border-slate-100 bg-slate-50/60 px-6 pt-6 pb-5">
+                                        <DialogTitle className="text-xl font-bold text-slate-900">Tambah Penilaian Harian</DialogTitle>
                                         <DialogDescription className="text-sm text-slate-600">
                                             Pilih tanggal dan kelas untuk memulai pengisian nilai harian.
                                         </DialogDescription>
                                     </DialogHeader>
 
-                                    <div className="space-y-4 px-6 py-5">
-                                        <div className="space-y-2">
-                                            <Label htmlFor="tanggal_penilaian">Tanggal Penilaian</Label>
+                                    <div className="space-y-5 px-6 py-6">
+                                        <div className="space-y-2.5">
+                                            <Label htmlFor="tanggal_penilaian" className="text-sm font-semibold text-slate-800">
+                                                Tanggal Penilaian
+                                            </Label>
                                             <Input
                                                 id="tanggal_penilaian"
                                                 type="date"
-                                                className="h-11 w-full"
+                                                className="h-11 w-full rounded-lg border-slate-300 bg-white focus-visible:ring-2 focus-visible:ring-sky-500/40"
                                                 value={createTanggal}
                                                 onChange={(event) => setCreateTanggal(event.target.value)}
                                             />
                                         </div>
 
-                                        <div className="space-y-2">
-                                            <Label htmlFor="kelas_id">Kelas</Label>
+                                        <div className="space-y-2.5">
+                                            <Label htmlFor="kelas_id" className="text-sm font-semibold text-slate-800">
+                                                Kelas
+                                            </Label>
                                             <Select
                                                 value={createKelasId || '__empty__'}
                                                 onValueChange={(value) => setCreateKelasId(value === '__empty__' ? '' : value)}
                                             >
-                                                <SelectTrigger id="kelas_id" className="h-11 w-full">
+                                                <SelectTrigger
+                                                    id="kelas_id"
+                                                    className="h-11 w-full rounded-lg border-slate-300 bg-white focus:ring-2 focus:ring-sky-500/40"
+                                                >
                                                     <SelectValue placeholder="Pilih kelas" />
                                                 </SelectTrigger>
                                                 <SelectContent className="max-h-72">
@@ -330,13 +337,18 @@ export default function EraportDataDailyAssessments({ currentTeam }: Props) {
                                             </Select>
                                         </div>
 
-                                        <div className="space-y-2">
-                                            <Label htmlFor="wali_kelas">Wali Kelas</Label>
+                                        <div className="space-y-2.5">
+                                            <Label htmlFor="wali_kelas" className="text-sm font-semibold text-slate-800">
+                                                Wali Kelas
+                                            </Label>
                                             <Select
                                                 value={createGuruId || '__empty__'}
                                                 onValueChange={(value) => setCreateGuruId(value === '__empty__' ? '' : value)}
                                             >
-                                                <SelectTrigger id="wali_kelas" className="h-11 w-full">
+                                                <SelectTrigger
+                                                    id="wali_kelas"
+                                                    className="h-11 w-full rounded-lg border-slate-300 bg-white focus:ring-2 focus:ring-sky-500/40"
+                                                >
                                                     <SelectValue placeholder="Pilih wali kelas" />
                                                 </SelectTrigger>
                                                 <SelectContent className="max-h-72" side="top">
@@ -351,71 +363,83 @@ export default function EraportDataDailyAssessments({ currentTeam }: Props) {
                                         </div>
                                     </div>
 
-                                    <DialogFooter className="gap-2 border-t border-slate-100 px-6 py-4">
+                                    <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-5">
                                         <DialogClose asChild>
-                                            <Button variant="outline">Batal</Button>
+                                            <Button variant="outline" className="h-10 rounded-lg border-slate-300 px-4">
+                                                Batal
+                                            </Button>
                                         </DialogClose>
-                                        <Button onClick={handleCreateSubmit}>Lanjutkan</Button>
-                                    </DialogFooter>
+                                        <Button
+                                            className="h-10 rounded-lg border-0 bg-sky-600 px-5 font-semibold text-white hover:bg-sky-700"
+                                            onClick={handleCreateSubmit}
+                                        >
+                                            Lanjutkan
+                                        </Button>
+                                    </div>
                                 </DialogContent>
                             </Dialog>
 
-                            <div className="overflow-x-auto rounded-xl border border-slate-200">
-                                <table className="min-w-[760px] border-collapse text-sm">
-                                    <thead>
-                                        <tr className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600">
-                                            <th className="w-16 border-b px-3 py-3 text-left">No</th>
-                                            <th className="border-b px-3 py-3 text-left">Tanggal</th>
-                                            <th className="border-b px-3 py-3 text-left">Wali Kelas</th>
-                                            <th className="border-b px-3 py-3 text-left">Kelas</th>
-                                            <th className="border-b px-3 py-3 text-left">Aksi</th>
-                                        </tr>
-                                    </thead>
+                            <div className="overflow-x-auto">
+                                    <table className="min-w-[760px] w-full border-collapse text-sm">
+                                        <thead>
+                                            <tr className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600">
+                                                <th className="w-20 border-b border-slate-200 px-4 py-3 text-center font-semibold">No</th>
+                                                <th className="border-b border-slate-200 px-4 py-3 text-left font-semibold">Tanggal</th>
+                                                <th className="border-b border-slate-200 px-4 py-3 text-left font-semibold">Wali Kelas</th>
+                                                <th className="border-b border-slate-200 px-4 py-3 text-left font-semibold">Kelas</th>
+                                                <th className="w-40 border-b border-slate-200 px-4 py-3 text-left font-semibold">Aksi</th>
+                                            </tr>
+                                        </thead>
 
-                                    <tbody>
-                                        {loading ? (
-                                            <tr>
-                                                <td className="px-3 py-8 text-center text-slate-500" colSpan={5}>
-                                                    Memuat ringkasan...
-                                                </td>
-                                            </tr>
-                                        ) : !hasSummaries ? (
-                                            <tr>
-                                                <td className="px-3 py-8 text-center text-slate-500" colSpan={5}>
-                                                    Belum ada data penilaian harian.{' '}
-                                                    <Button variant="link" onClick={handleNew}>
-                                                        Buat sekarang
-                                                    </Button>
-                                                </td>
-                                            </tr>
-                                        ) : (
-                                            mergedSummaries.map((summary, index) => (
-                                                <tr
-                                                    key={`${summary.tanggal_penilaian}-${summary.kelas_id}`}
-                                                    className="hover:bg-slate-50"
-                                                >
-                                                    <td className="border-b px-3 py-2 text-right text-slate-600">{(page - 1) * PER_PAGE + index + 1}</td>
-                                                    <td className="border-b px-3 py-2 font-medium">
-                                                        {formatDateLocale(summary.tanggal_penilaian)}
-                                                    </td>
-                                                    <td className="border-b px-3 py-2">{summary.guru_names || '-'}</td>
-                                                    <td className="border-b px-3 py-2">
-                                                        <span className="block max-w-md truncate">{summary.kelas_names || '-'}</span>
-                                                    </td>
-                                                    <td className="border-b px-3 py-2">
-                                                        <Button
-                                                            size="sm"
-                                                            className="h-8 rounded-md border-0 bg-slate-700 px-3 text-white hover:bg-slate-800"
-                                                            onClick={() => handleRowClick(summary)}
-                                                        >
-                                                            Input Nilai
-                                                        </Button>
+                                        <tbody>
+                                            {loading ? (
+                                                <tr>
+                                                    <td className="px-4 py-10 text-center text-slate-500" colSpan={5}>
+                                                        Memuat ringkasan...
                                                     </td>
                                                 </tr>
-                                            ))
-                                        )}
-                                    </tbody>
-                                </table>
+                                            ) : !hasSummaries ? (
+                                                <tr>
+                                                    <td className="px-4 py-12 text-center" colSpan={5}>
+                                                        <div className="mx-auto flex max-w-md flex-col items-center gap-2 text-slate-500">
+                                                            <p className="text-sm">Belum ada data penilaian harian.</p>
+                                                            <Button
+                                                                variant="link"
+                                                                className="h-auto p-0 text-sm font-semibold"
+                                                                onClick={handleNew}
+                                                            >
+                                                                Buat sekarang
+                                                            </Button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ) : (
+                                                mergedSummaries.map((summary, index) => (
+                                                    <tr key={`${summary.tanggal_penilaian}-${summary.kelas_id}`} className="border-b border-slate-100 transition-colors hover:bg-sky-50/40">
+                                                        <td className="px-4 py-3 text-center tabular-nums text-slate-600">
+                                                            {(page - 1) * PER_PAGE + index + 1}
+                                                        </td>
+                                                        <td className="px-4 py-3 font-medium text-slate-800">
+                                                            {formatDateLocale(summary.tanggal_penilaian)}
+                                                        </td>
+                                                        <td className="px-4 py-3 text-slate-700">{summary.guru_names || '-'}</td>
+                                                        <td className="px-4 py-3 text-slate-700">
+                                                            <span className="block max-w-md truncate">{summary.kelas_names || '-'}</span>
+                                                        </td>
+                                                        <td className="px-4 py-3">
+                                                            <Button
+                                                                size="sm"
+                                                                className="h-8 rounded-md border-0 bg-green-700 px-3 text-white hover:bg-slate-800"
+                                                                onClick={() => handleRowClick(summary)}
+                                                            >
+                                                                Input Nilai
+                                                            </Button>
+                                                        </td>
+                                                    </tr>
+                                                ))
+                                            )}
+                                        </tbody>
+                                    </table>
                             </div>
 
                             {lastPage > 1 && (

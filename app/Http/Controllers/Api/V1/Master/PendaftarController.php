@@ -38,6 +38,22 @@ class PendaftarController extends ApiController
     }
 
     /**
+     * Display a listing of students (role-based from pendaftar source).
+     */
+    public function students(Request $request): JsonResponse
+    {
+        $paginator = $this->pendaftarService->paginateStudents(
+            $request->integer('per_page', 10),
+        );
+
+        return $this->successResponse(
+            'Data siswa berhasil diambil.',
+            $paginator->items(),
+            $this->paginationMeta($paginator),
+        );
+    }
+
+    /**
      * Store a newly created pendaftar.
      */
     public function store(SavePendaftarRequest $request): JsonResponse
@@ -101,6 +117,57 @@ class PendaftarController extends ApiController
         );
 
         return $this->successResponse('Status seleksi berhasil diperbarui.', $pendaftar);
+    }
+
+    /**
+     * Assign/revoke role siswa from pendaftar account.
+     */
+    public function updateStudentRole(Request $request, Pendaftar $pendaftar): JsonResponse
+    {
+        $validated = $request->validate([
+            'is_student' => ['required', 'boolean'],
+        ]);
+
+        $updated = $this->pendaftarService->setStudentRole(
+            $pendaftar,
+            (bool) $validated['is_student'],
+        );
+
+        return $this->successResponse('Role akun berhasil diperbarui.', $updated);
+    }
+
+    /**
+     * Set kebijakan biaya fleksibel untuk pendaftar.
+     */
+    public function updateBiayaKebijakan(Request $request, Pendaftar $pendaftar): JsonResponse
+    {
+        $validated = $request->validate([
+            'payment_mode' => ['required', Rule::in(['normal', 'kebijakan_cash', 'kebijakan_midtrans_manual'])],
+            'manual_nominal' => ['nullable', 'numeric', 'min:1'],
+            'catatan' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $paymentMode = (string) $validated['payment_mode'];
+        $manualNominal = isset($validated['manual_nominal']) ? (float) $validated['manual_nominal'] : null;
+
+        if ($paymentMode === 'kebijakan_midtrans_manual' && $manualNominal === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nominal manual wajib diisi untuk mode kebijakan Midtrans.',
+                'data' => null,
+                'meta' => [],
+            ], 422);
+        }
+
+        $updated = $this->pendaftarService->setBiayaKebijakan(
+            $pendaftar,
+            $paymentMode,
+            $manualNominal,
+            isset($validated['catatan']) ? (string) $validated['catatan'] : null,
+            $request->user()?->id,
+        );
+
+        return $this->successResponse('Kebijakan biaya berhasil diperbarui.', $updated);
     }
 
     /**

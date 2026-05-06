@@ -195,7 +195,7 @@ async function ensureSnapLoaded(clientKey: string, isProduction: boolean): Promi
 }
 
 export default function UserDashboard() {
-    const { auth, portalAccount, pendaftar, angket } = usePage().props as {
+    const { auth, portalAccount, pendaftar, angket, observasi = [] } = usePage().props as {
         auth: {
             user: {
                 id: number;
@@ -221,6 +221,13 @@ export default function UserDashboard() {
             is_locked: boolean;
             submitted_at: string | null;
         } | null;
+        observasi?: Array<{
+            id: number;
+            tanggal_observasi: string | null;
+            catatan: string;
+            bukti_url: string | null;
+            guru: { id: number; name: string } | null;
+        }>;
     };
 
     const username = portalAccount?.username ?? auth.user.username ?? '-';
@@ -242,6 +249,7 @@ export default function UserDashboard() {
     const paymentStepTone = paymentTone(pendaftar.status_pembayaran);
     const hasSubmittedAngket = Boolean(angket?.is_locked || angket?.status_angket === 'sudah_isi');
     const canAccessAngket = pendaftar.status_pembayaran === 'sudah_bayar';
+    const observasiItems = observasi;
     const angketStatusLabel = hasSubmittedAngket
         ? 'Sudah Disubmit'
         : angket?.status_angket === 'sedang_diisi'
@@ -501,12 +509,30 @@ export default function UserDashboard() {
                 throw new Error('Snap Midtrans belum tersedia di browser.');
             }
 
+            const syncMidtransStatus = async (): Promise<void> => {
+                await fetch('/api/v1/ppdb/payments/midtrans/sync-status', {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-XSRF-TOKEN': decodeURIComponent(getCookie('XSRF-TOKEN') ?? ''),
+                    },
+                    body: JSON.stringify({
+                        order_id: payload.data.order_id,
+                    }),
+                }).catch(() => null);
+            };
+
             win.snap.pay(payload.data.snap_token, {
                 onSuccess: () => {
+                    void syncMidtransStatus();
                     setPaymentMessage('Pembayaran berhasil. Status akan diperbarui otomatis.');
                     window.location.reload();
                 },
                 onPending: () => {
+                    void syncMidtransStatus();
                     setPaymentMessage('Pembayaran masih pending. Silakan selesaikan sesuai instruksi Midtrans.');
                     window.location.reload();
                 },
@@ -531,7 +557,7 @@ export default function UserDashboard() {
 
             <div className="min-h-screen bg-slate-50 text-slate-900">
                 <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
-                    <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:h-18 sm:gap-3 sm:px-6">
+                    <div className="mx-auto flex h-16 w-full max-w-[1700px] items-center justify-between gap-2 px-3 sm:h-18 sm:gap-3 sm:px-6 xl:px-8">
                         <div className="inline-flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold tracking-tight text-slate-900 sm:text-lg">
                             <img src="/images/sdit.png" alt="Logo TKIT Al-Multazam" className="h-9 w-9 rounded-md object-contain" />
                             <span className="truncate">TKIT Al-Multazam</span>
@@ -558,7 +584,7 @@ export default function UserDashboard() {
                     </div>
                 </header>
 
-                <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+                <main className="mx-auto w-full max-w-[1700px] px-3 py-6 sm:px-5 sm:py-8 xl:px-8">
                     <div className="grid grid-cols-12 gap-4 sm:gap-6">
                         <motion.section
                             initial={{ opacity: 0, y: 12 }}
@@ -720,106 +746,56 @@ export default function UserDashboard() {
 
                                     <Separator className="bg-slate-200" />
 
-                                    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                                        <div className="rounded-2xl border border-violet-100 bg-violet-50 p-4">
-                                            <div className="mb-3 flex items-center justify-between gap-2">
-                                                <h3 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                                                    <BellRing className="h-5 w-5 text-violet-600" />
-                                                    Riwayat Notifikasi
-                                                </h3>
-                                                <span className="rounded-full bg-violet-100 px-2.5 py-1 text-xs font-semibold text-violet-700">
-                                                    {unreadCount} belum dibaca
-                                                </span>
-                                            </div>
-
-                                            <div className="space-y-2">
-                                                <div className="flex items-center gap-2">
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="outline"
-                                                        className="h-8 rounded-lg border-violet-200 text-violet-700 hover:bg-violet-100"
-                                                        onClick={() => void loadNotifications()}
-                                                        disabled={notificationLoading}
-                                                    >
-                                                        {notificationLoading && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
-                                                        Refresh
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="outline"
-                                                        className="h-8 rounded-lg border-violet-200 text-violet-700 hover:bg-violet-100"
-                                                        onClick={() => void markAllNotificationsAsRead()}
-                                                        disabled={isMarkingAllNotifications || unreadCount === 0}
-                                                    >
-                                                        {isMarkingAllNotifications && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
-                                                        Tandai Semua Dibaca
-                                                    </Button>
-                                                </div>
-
-                                                {notificationError && (
-                                                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                                                        {notificationError}
-                                                    </div>
-                                                )}
-
-                                                {notificationLoading ? (
-                                                    <div className="rounded-lg border border-violet-100 bg-white px-3 py-4 text-xs text-slate-500">
-                                                        Memuat notifikasi...
-                                                    </div>
-                                                ) : notifications.length === 0 ? (
-                                                    <div className="rounded-lg border border-violet-100 bg-white px-3 py-4 text-xs text-slate-500">
-                                                        Belum ada notifikasi.
-                                                    </div>
-                                                ) : (
-                                                    <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
-                                                        {notifications.map((item) => (
-                                                            <div
-                                                                key={item.id}
-                                                                className={`rounded-lg border px-3 py-2 ${
-                                                                    item.is_read
-                                                                        ? 'border-slate-200 bg-white'
-                                                                        : 'border-violet-200 bg-violet-100/40'
-                                                                }`}
-                                                            >
-                                                                <div className="flex items-start justify-between gap-2">
-                                                                    <p className="text-xs font-semibold text-slate-800">{item.title}</p>
-                                                                    <span className="text-[10px] text-slate-500">
-                                                                        {formatRelativeTime(item.created_at)}
-                                                                    </span>
-                                                                </div>
-                                                                <p className="mt-1 text-xs text-slate-600">{item.body}</p>
-                                                                <div className="mt-2 flex items-center gap-2">
-                                                                    {!item.is_read && (
-                                                                        <Button
-                                                                            type="button"
-                                                                            size="sm"
-                                                                            variant="outline"
-                                                                            className="h-7 rounded-md border-violet-200 px-2 text-[11px] text-violet-700"
-                                                                            onClick={() => void markNotificationAsRead(item.id)}
-                                                                            disabled={markingNotificationId === item.id}
-                                                                        >
-                                                                            {markingNotificationId === item.id && (
-                                                                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                                                            )}
-                                                                            Tandai Dibaca
-                                                                        </Button>
-                                                                    )}
-                                                                    <Button
-                                                                        asChild
-                                                                        size="sm"
-                                                                        className="h-7 rounded-md bg-violet-600 px-2 text-[11px] text-white hover:bg-violet-700"
-                                                                    >
-                                                                        <Link href={item.url || '/user/dashboard'}>Buka</Link>
-                                                                    </Button>
-                                                                </div>
+                                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                                        <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900">
+                                            <FileCheck2 className="h-5 w-5 text-indigo-600" />
+                                            Hasil Observasi
+                                        </h3>
+                                        {observasiItems.length === 0 ? (
+                                            <p className="text-sm text-slate-600">
+                                                Belum ada hasil observasi yang dipublikasikan untuk akun ini.
+                                            </p>
+                                        ) : (
+                                            <div className="space-y-3">
+                                                {observasiItems.map((item) => (
+                                                    <div key={item.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                                                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                                                            <span className="text-xs font-medium text-slate-500">
+                                                                {item.tanggal_observasi
+                                                                    ? new Date(item.tanggal_observasi).toLocaleDateString('id-ID', {
+                                                                          day: '2-digit',
+                                                                          month: 'short',
+                                                                          year: 'numeric',
+                                                                      })
+                                                                    : '-'}
+                                                            </span>
+                                                            <span className="text-xs text-slate-500">
+                                                                {item.guru?.name ? `Oleh: ${item.guru.name}` : 'Tim PPDB'}
+                                                            </span>
+                                                        </div>
+                                                        <p className="text-sm text-slate-700">{item.catatan}</p>
+                                                        {item.bukti_url && (
+                                                            <div className="mt-2">
+                                                                <a
+                                                                    href={item.bukti_url}
+                                                                    target="_blank"
+                                                                    rel="noreferrer"
+                                                                    className="text-xs font-medium text-indigo-700 underline underline-offset-2"
+                                                                >
+                                                                    Lihat Lampiran
+                                                                </a>
                                                             </div>
-                                                        ))}
+                                                        )}
                                                     </div>
-                                                )}
+                                                ))}
                                             </div>
-                                        </div>
+                                        )}
+                                    </div>
+
+                                    <Separator className="bg-slate-200" />
+
+                                    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                                       
 
                                         <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
                                             <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900">

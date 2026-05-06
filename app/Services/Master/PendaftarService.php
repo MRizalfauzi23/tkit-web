@@ -67,6 +67,34 @@ class PendaftarService
     }
 
     /**
+     * Get paginated student data (role-based).
+     */
+    public function paginateStudents(int $perPage = 10): LengthAwarePaginator
+    {
+        $paginator = Pendaftar::query()
+            ->with([
+                'tahunAjaran',
+                'gelombangPpdb',
+                'kelas',
+                'rombel',
+                'jenisPendaftaran',
+                'user',
+            ])
+            ->whereHas('user', fn ($query) => $query->where('role', 'siswa'))
+            ->orderByDesc('id')
+            ->paginate($perPage);
+
+        $paginator->getCollection()->transform(function (Pendaftar $pendaftar): Pendaftar {
+            $pendaftar->setAttribute('username', $pendaftar->user?->username);
+            $pendaftar->setAttribute('usia', $this->buildUsiaLabel($pendaftar));
+
+            return $pendaftar;
+        });
+
+        return $paginator;
+    }
+
+    /**
      * Create a new pendaftar and generate user account.
      */
     public function create(array $payload): Pendaftar
@@ -100,6 +128,10 @@ class PendaftarService
                 $payload['asal_sekolah_lainnya'] = null;
             }
 
+            $sdmStatus = (string) ($payload['sdm_status'] ?? (((bool) ($payload['is_sdm_almultazam'] ?? false)) ? 'ya' : 'tidak'));
+            $payload['sdm_status'] = in_array($sdmStatus, ['ya', 'tidak', 'lainnya'], true) ? $sdmStatus : 'tidak';
+            $payload['is_sdm_almultazam'] = $payload['sdm_status'] === 'ya';
+
             if (! ((bool) ($payload['is_sdm_almultazam'] ?? false))) {
                 $payload['sdm_unit_kerja'] = null;
             }
@@ -128,6 +160,7 @@ class PendaftarService
                 'status_seleksi' => $payload['status_seleksi'] ?? 'submit',
                 'status_pembayaran' => $payload['status_pembayaran'] ?? 'belum_bayar',
                 'is_sdm_almultazam' => (bool) ($payload['is_sdm_almultazam'] ?? false),
+                'sdm_status' => (string) ($payload['sdm_status'] ?? 'tidak'),
             ]);
 
             return $pendaftar->load(['tahunAjaran', 'gelombangPpdb', 'kelas', 'rombel', 'jenisPendaftaran', 'user']);
@@ -172,7 +205,11 @@ class PendaftarService
                 $payload['asal_sekolah_lainnya'] = null;
             }
 
-            $isSdm = (bool) ($payload['is_sdm_almultazam'] ?? $pendaftar->is_sdm_almultazam);
+            $sdmStatus = (string) ($payload['sdm_status'] ?? ($pendaftar->sdm_status ?? ($pendaftar->is_sdm_almultazam ? 'ya' : 'tidak')));
+            $sdmStatus = in_array($sdmStatus, ['ya', 'tidak', 'lainnya'], true) ? $sdmStatus : 'tidak';
+            $payload['sdm_status'] = $sdmStatus;
+            $payload['is_sdm_almultazam'] = $sdmStatus === 'ya';
+            $isSdm = (bool) $payload['is_sdm_almultazam'];
             if (! $isSdm) {
                 $payload['sdm_unit_kerja'] = null;
             }
@@ -181,6 +218,7 @@ class PendaftarService
                 ...$payload,
                 'tahun_ajaran_id' => $gelombang->tahun_ajaran_id,
                 'is_sdm_almultazam' => (bool) ($payload['is_sdm_almultazam'] ?? $pendaftar->is_sdm_almultazam),
+                'sdm_status' => (string) ($payload['sdm_status'] ?? ($pendaftar->sdm_status ?? 'tidak')),
             ]);
 
             if (isset($payload['nama_lengkap']) && $pendaftar->user) {
@@ -239,6 +277,48 @@ class PendaftarService
         $this->dispatchSelectionStatusNotification($refreshed, $previousStatus, $statusSeleksi);
 
         return $refreshed;
+    }
+
+    /**
+     * Assign or revoke siswa role from linked account.
+     */
+    public function setStudentRole(Pendaftar $pendaftar, bool $isStudent): Pendaftar
+    {
+        if (! $pendaftar->user) {
+            throw ValidationException::withMessages([
+                'user' => ['Akun user pendaftar tidak ditemukan.'],
+            ]);
+        }
+
+        $pendaftar->user->update([
+            'role' => $isStudent ? 'siswa' : 'pendaftar',
+        ]);
+
+        return $pendaftar->refresh()->load(['tahunAjaran', 'gelombangPpdb', 'kelas', 'jenisPendaftaran', 'user']);
+    }
+
+    /**
+     * Set kebijakan biaya fleksibel untuk pendaftar.
+     */
+    public function setBiayaKebijakan(
+        Pendaftar $pendaftar,
+        string $paymentMode,
+        ?float $manualNominal,
+        ?string $catatan,
+        ?int $actorUserId = null,
+    ): Pendaftar {
+        $isNormalMode = $paymentMode === 'normal';
+        $isManualMode = $paymentMode === 'kebijakan_midtrans_manual';
+
+        $pendaftar->update([
+            'payment_mode' => $paymentMode,
+            'biaya_kebijakan_nominal' => $isManualMode ? $manualNominal : null,
+            'biaya_kebijakan_catatan' => $isNormalMode ? null : $catatan,
+            'biaya_kebijakan_set_by' => $actorUserId,
+            'biaya_kebijakan_set_at' => now(),
+        ]);
+
+        return $pendaftar->refresh()->load(['tahunAjaran', 'gelombangPpdb', 'kelas', 'jenisPendaftaran', 'user']);
     }
 
     private function dispatchPaymentStatusNotification(

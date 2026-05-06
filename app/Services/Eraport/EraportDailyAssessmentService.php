@@ -163,13 +163,19 @@ class EraportDailyAssessmentService
                     $pendaftarId = (int) $cell['pendaftar_id'];
                     $nilai = $cell['nilai'] ?? null;
                     $catatan = $cell['catatan'] ?? null;
+                    $hapus = (bool) ($cell['hapus'] ?? false);
 
-                    if ($nilai === null) {
+                    if ($hapus) {
                         $deleted += EraportDailyAssessment::query()
                             ->whereDate('tanggal_penilaian', $tanggalPenilaian)
                             ->where('pendaftar_id', $pendaftarId)
                             ->where('eraport_indikator_id', $indikatorId)
                             ->delete();
+                        continue;
+                    }
+
+                    if ($nilai === null) {
+                        // Nilai kosong tanpa flag hapus dianggap "tidak diubah".
                         continue;
                     }
 

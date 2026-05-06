@@ -89,6 +89,10 @@ class PendaftaranService
                 $payload['asal_sekolah_lainnya'] = null;
             }
 
+            $sdmStatus = (string) ($payload['sdm_status'] ?? (((bool) ($payload['is_sdm_almultazam'] ?? false)) ? 'ya' : 'tidak'));
+            $payload['sdm_status'] = in_array($sdmStatus, ['ya', 'tidak', 'lainnya'], true) ? $sdmStatus : 'tidak';
+            $payload['is_sdm_almultazam'] = $payload['sdm_status'] === 'ya';
+
             if (! ((bool) ($payload['is_sdm_almultazam'] ?? false))) {
                 $payload['sdm_unit_kerja'] = null;
             }
@@ -128,7 +132,12 @@ class PendaftaranService
                 'password_plaintext' => $plainPassword,
                 'status_seleksi' => 'submit',
                 'status_pembayaran' => 'belum_bayar',
+                'payment_mode' => ($payload['sdm_status'] ?? 'tidak') === 'lainnya'
+                    ? 'kebijakan_midtrans_manual'
+                    : 'normal',
+                'biaya_kebijakan_nominal' => null,
                 'is_sdm_almultazam' => (bool) ($payload['is_sdm_almultazam'] ?? false),
+                'sdm_status' => (string) ($payload['sdm_status'] ?? 'tidak'),
             ])->load([
                 'tahunAjaran',
                 'gelombangPpdb',

@@ -29,7 +29,7 @@ class SyncEraportDailyAssessmentMatrixRequest extends FormRequest
             'rows.*.cells.*.pendaftar_id' => ['required', 'integer', 'exists:pendaftars,id'],
             'rows.*.cells.*.nilai' => ['nullable', 'integer', 'between:1,4'],
             'rows.*.cells.*.catatan' => ['nullable', 'string'],
+            'rows.*.cells.*.hapus' => ['nullable', 'boolean'],
         ];
     }
 }
-
